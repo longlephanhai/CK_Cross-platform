@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 
 import { AppButton } from '@/components/ui/app-button';
+import { AppInput } from '@/components/ui/app-input';
 import { StatusBanner } from '@/components/ui/status-banner';
 import { Layout, Radii, Shadows, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -64,6 +65,8 @@ export default function AdminOrdersScreen() {
   const [payments, setPayments] = useState<PaymentTransaction[]>([]);
   const [loadingPayments, setLoadingPayments] = useState(false);
   const [mutating, setMutating] = useState(false);
+  const [shippingCarrier, setShippingCarrier] = useState('GHN');
+  const [trackingCode, setTrackingCode] = useState('');
 
   useEffect(() => {
     const trimmed = search.trim();
@@ -100,6 +103,8 @@ export default function AdminOrdersScreen() {
 
   const openOrderDetail = async (order: Order) => {
     setSelectedOrder(order);
+    setShippingCarrier(order.shippingCarrier || 'GHN');
+    setTrackingCode(order.trackingCode || '');
     setPayments([]);
     setLoadingPayments(true);
     try {
@@ -117,7 +122,16 @@ export default function AdminOrdersScreen() {
     setMutating(true);
     setFeedback(null);
     try {
-      const updated = await orderApi.updateStatus(selectedOrder.id, nextStatus);
+      const updated = await orderApi.updateStatus(
+        selectedOrder.id,
+        nextStatus,
+        nextStatus === 'SHIPPED'
+          ? {
+              shippingCarrier: shippingCarrier.trim() || undefined,
+              trackingCode: trackingCode.trim() || undefined,
+            }
+          : undefined,
+      );
       setSelectedOrder(updated);
       setFeedback({
         tone: 'success',
@@ -359,6 +373,29 @@ export default function AdminOrdersScreen() {
                     {selectedOrder.shippingAddress.district},{' '}
                     {selectedOrder.shippingAddress.province}
                   </Text>
+                  {selectedOrder.trackingCode || selectedOrder.shippingCarrier ? (
+                    <Text style={[styles.blockText, { color: colors.primary }]}>
+                      Vận chuyển: {selectedOrder.shippingCarrier || 'Standard Express'} ·{' '}
+                      {selectedOrder.trackingCode || 'Chưa có mã'}
+                    </Text>
+                  ) : null}
+                  {selectedOrder.status === 'DELIVERED' ? (
+                    <Text
+                      style={[
+                        styles.blockText,
+                        {
+                          color: selectedOrder.customerConfirmedAt
+                            ? colors.primary
+                            : colors.textSecondary,
+                        },
+                      ]}>
+                      {selectedOrder.customerConfirmedAt
+                        ? `Khách hàng đã xác nhận nhận hàng (${formatOrderDate(
+                            selectedOrder.customerConfirmedAt,
+                          )})`
+                        : 'Đang chờ khách hàng xác nhận đã nhận hàng'}
+                    </Text>
+                  ) : null}
                 </View>
 
                 <View
@@ -386,6 +423,16 @@ export default function AdminOrdersScreen() {
                     </View>
                   ))}
                   <View style={[styles.divider, { backgroundColor: colors.border }]} />
+                  <View style={styles.itemRow}>
+                    <Text style={[styles.blockText, { color: colors.textSecondary }]}>
+                      Phí vận chuyển
+                    </Text>
+                    <Text style={[styles.blockText, { color: colors.text }]}>
+                      {selectedOrder.shippingFee > 0
+                        ? formatMoney(selectedOrder.shippingFee, selectedOrder.currency)
+                        : 'Miễn phí'}
+                    </Text>
+                  </View>
                   <View style={styles.itemRow}>
                     <Text style={[styles.blockTitle, { color: colors.text }]}>Tổng cộng</Text>
                     <Text style={[styles.amountText, { color: colors.primary }]}>
@@ -443,6 +490,53 @@ export default function AdminOrdersScreen() {
                     <Text style={[styles.blockTitle, { color: colors.text }]}>
                       Chuyển trạng thái đơn hàng
                     </Text>
+
+                    {ORDER_NEXT_TRANSITIONS[selectedOrder.status].includes('SHIPPED') ? (
+                      <View
+                        style={[
+                          styles.block,
+                          { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                        ]}>
+                        <Text style={[styles.itemSku, { color: colors.textSecondary }]}>
+                          Thông tin bàn giao vận chuyển (khi chuyển Đang giao)
+                        </Text>
+                        <View style={styles.carrierRow}>
+                          {['GHN', 'GHTK', 'ViettelPost', 'Standard Express'].map((carrier) => {
+                            const active = shippingCarrier === carrier;
+                            return (
+                              <Pressable
+                                key={carrier}
+                                onPress={() => setShippingCarrier(carrier)}
+                                style={[
+                                  styles.carrierChip,
+                                  {
+                                    backgroundColor: active
+                                      ? colors.primary
+                                      : colors.surface,
+                                    borderColor: active ? colors.primary : colors.border,
+                                  },
+                                ]}>
+                                <Text
+                                  style={[
+                                    styles.carrierChipText,
+                                    { color: active ? colors.primaryText : colors.textSecondary },
+                                  ]}>
+                                  {carrier}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                        <AppInput
+                          label="Mã vận đơn"
+                          value={trackingCode}
+                          onChangeText={setTrackingCode}
+                          placeholder="Nhập mã vận đơn (tùy chọn)"
+                          autoCapitalize="characters"
+                        />
+                      </View>
+                    ) : null}
+
                     <View style={styles.actionBtns}>
                       {ORDER_NEXT_TRANSITIONS[selectedOrder.status].map((nextStatus) => (
                         <AppButton
@@ -613,4 +707,12 @@ const styles = StyleSheet.create({
   refundBtnWrap: { marginTop: Spacing.xs },
   actionsWrap: { gap: Spacing.sm },
   actionBtns: { gap: Spacing.sm },
+  carrierRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs, marginBottom: 4 },
+  carrierChip: {
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 5,
+    borderRadius: Radii.full,
+    borderWidth: 1,
+  },
+  carrierChipText: { fontSize: 12, fontWeight: '600' },
 });

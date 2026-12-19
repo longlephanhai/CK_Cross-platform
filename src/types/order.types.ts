@@ -55,6 +55,11 @@ export interface Order {
   totalAmount: number;
   clientEmail?: string | null;
   shippingAddress: ShippingAddress;
+  shippingCarrier?: string | null;
+  trackingCode?: string | null;
+  shippedAt?: string | null;
+  deliveredAt?: string | null;
+  customerConfirmedAt?: string | null;
   note?: string | null;
   expiresAt?: string | null;
   confirmedAt?: string | null;
@@ -122,4 +127,19 @@ export interface PaymentTransaction {
 export interface RefundPaymentRequest {
   amount?: number;
   reason?: 'duplicate' | 'fraudulent' | 'requested_by_customer';
+}
+
+export interface ShippingQuoteRequest {
+  province?: string;
+  subtotal: number;
+  currency?: string;
+}
+
+export interface ShippingQuoteResponse {
+  shippingFee: number;
+  freeShippingThreshold: number;
+  remainingForFreeShipping: number;
+  isFreeShipping: boolean;
+  zoneLabel: string;
+  currency: string;
 }

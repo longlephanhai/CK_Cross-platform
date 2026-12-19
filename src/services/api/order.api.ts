@@ -6,9 +6,21 @@ import {
   OrderQuery,
   OrderStatus,
   PaginatedOrdersResponse,
+  ShippingQuoteRequest,
+  ShippingQuoteResponse,
 } from '@/types/order.types';
 
 export const orderApi = {
+  async quoteShipping(payload: ShippingQuoteRequest): Promise<ShippingQuoteResponse> {
+    const response = await apiClient.post<ApiResponse<ShippingQuoteResponse>>(
+      '/orders/shipping-quote',
+      payload,
+    );
+    if (!response.data?.data) {
+      throw new Error('Không thể tính phí vận chuyển.');
+    }
+    return response.data.data;
+  },
   async checkout(payload: CheckoutOrderRequest, idempotencyKey?: string): Promise<Order> {
     const headers = idempotencyKey ? { 'idempotency-key': idempotencyKey } : undefined;
     const response = await apiClient.post<ApiResponse<Order>>('/orders/checkout', payload, {
@@ -68,10 +80,25 @@ export const orderApi = {
     return response.data.data;
   },
 
-  async updateStatus(id: number, status: OrderStatus, reason?: string): Promise<Order> {
+  async confirmDelivery(id: number): Promise<Order> {
+    const response = await apiClient.post<ApiResponse<Order>>(`/orders/${id}/confirm-delivery`);
+    if (!response.data?.data) {
+      throw new Error('Không thể xác nhận đã nhận hàng.');
+    }
+    return response.data.data;
+  },
+
+  async updateStatus(
+    id: number,
+    status: OrderStatus,
+    options?: string | { reason?: string; shippingCarrier?: string; trackingCode?: string },
+  ): Promise<Order> {
+    const opts = typeof options === 'string' ? { reason: options } : (options ?? {});
     const response = await apiClient.patch<ApiResponse<Order>>(`/orders/${id}/status`, {
       status,
-      ...(reason ? { reason } : {}),
+      ...(opts.reason ? { reason: opts.reason } : {}),
+      ...(opts.shippingCarrier ? { shippingCarrier: opts.shippingCarrier } : {}),
+      ...(opts.trackingCode ? { trackingCode: opts.trackingCode } : {}),
     });
     if (!response.data?.data) {
       throw new Error('Không thể cập nhật trạng thái đơn hàng.');

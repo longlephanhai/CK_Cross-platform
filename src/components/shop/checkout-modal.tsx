@@ -26,7 +26,7 @@ import { addressApi } from '@/services/api/address.api';
 import { extractApiErrorMessage } from '@/services/api/client';
 import { orderApi } from '@/services/api/order.api';
 import { UserAddress } from '@/types/address.types';
-import { CheckoutItemInput, Order, PaymentProvider, ShippingAddress } from '@/types/order.types';
+import { CheckoutItemInput, Order, PaymentProvider, ShippingAddress, ShippingQuoteResponse } from '@/types/order.types';
 import { createIdempotencyKey } from '@/utils/order-format';
 import { formatMoney } from '@/utils/product-format';
 
@@ -139,9 +139,34 @@ export function CheckoutModal({
   const [savedAddresses, setSavedAddresses] = useState<UserAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
   const [saveNewAddress, setSaveNewAddress] = useState(true);
+  const [shippingQuote, setShippingQuote] = useState<ShippingQuoteResponse | null>(null);
 
   const idempotencyKeyRef = useRef<string>(createIdempotencyKey());
   const submittingRef = useRef(false);
+
+  const activeProvince = selectedAddressId
+    ? savedAddresses.find((a) => a.id === selectedAddressId)?.province
+    : province;
+
+  useEffect(() => {
+    if (!visible) return;
+    let cancelled = false;
+    void orderApi
+      .quoteShipping({
+        province: activeProvince?.trim() || undefined,
+        subtotal,
+        currency,
+      })
+      .then((quote) => {
+        if (!cancelled) setShippingQuote(quote);
+      })
+      .catch(() => {
+        if (!cancelled) setShippingQuote(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, activeProvince, subtotal, currency]);
 
   useEffect(() => {
     if (!visible) return;
@@ -568,11 +593,32 @@ export function CheckoutModal({
                       {formatMoney(vatAmount, currency)}
                     </Text>
                   </View>
+                  <View style={styles.summaryRow}>
+                    <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>
+                      Phí vận chuyển{shippingQuote?.zoneLabel ? ` (${shippingQuote.zoneLabel})` : ''}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.summaryValue,
+                        { color: shippingQuote?.isFreeShipping ? colors.primary : colors.text },
+                      ]}>
+                      {shippingQuote
+                        ? shippingQuote.isFreeShipping
+                          ? 'Miễn phí'
+                          : formatMoney(shippingQuote.shippingFee, currency)
+                        : 'Đang tính...'}
+                    </Text>
+                  </View>
+                  {shippingQuote && !shippingQuote.isFreeShipping && shippingQuote.remainingForFreeShipping > 0 ? (
+                    <Text style={[styles.freeshipHint, { color: colors.primary }]}>
+                      Mua thêm {formatMoney(shippingQuote.remainingForFreeShipping, currency)} để được miễn phí vận chuyển
+                    </Text>
+                  ) : null}
                   <View style={[styles.divider, { backgroundColor: colors.border }]} />
                   <View style={styles.summaryRow}>
                     <Text style={[styles.totalLabel, { color: colors.text }]}>Tổng cộng</Text>
                     <Text style={[styles.totalValue, { color: colors.primary }]}>
-                      {formatMoney(grandTotal, currency)}
+                      {formatMoney(grandTotal + (shippingQuote?.shippingFee ?? 0), currency)}
                     </Text>
                   </View>
                 </View>
@@ -692,6 +738,10 @@ const styles = StyleSheet.create({
   },
   summaryValue: {
     fontSize: 13,
+    fontWeight: '600',
+  },
+  freeshipHint: {
+    fontSize: 11,
     fontWeight: '600',
   },
   divider: {

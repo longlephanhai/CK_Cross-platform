@@ -21,6 +21,7 @@ import { StatusBanner } from '@/components/ui/status-banner';
 import { TactilePressable } from '@/components/ui/tactile-pressable';
 import { Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useAuth } from '@/contexts/auth-context';
+import { useToast } from '@/contexts/toast-context';
 import { useTheme } from '@/hooks/use-theme';
 import { extractApiErrorMessage } from '@/services/api/client';
 import { invoiceApi } from '@/services/api/invoice.api';
@@ -48,6 +49,7 @@ const STATUS_FILTERS: Array<{ label: string; value?: OrderStatus }> = [
 export default function ShopOrdersScreen() {
   const { colors } = useTheme();
   const { isAuthenticated } = useAuth();
+  const { showToast } = useToast();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -64,6 +66,7 @@ export default function ShopOrdersScreen() {
   const [loadingInvoice, setLoadingInvoice] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
+  const [confirmingDelivery, setConfirmingDelivery] = useState(false);
 
   const loadOrderInvoice = useCallback(async (order: Order | null) => {
     if (!order) {
@@ -159,6 +162,22 @@ export default function ShopOrdersScreen() {
       setErrorMsg(extractApiErrorMessage(error));
     } finally {
       setCancelling(false);
+    }
+  };
+
+  const handleConfirmDelivery = async () => {
+    if (!selectedOrder) return;
+    setConfirmingDelivery(true);
+    setErrorMsg(null);
+    try {
+      const updated = await orderApi.confirmDelivery(selectedOrder.id);
+      setSelectedOrder(updated);
+      showToast(`Đã xác nhận nhận hàng cho đơn ${updated.orderNumber}.`, 'success');
+      await loadOrders();
+    } catch (error) {
+      setErrorMsg(extractApiErrorMessage(error));
+    } finally {
+      setConfirmingDelivery(false);
     }
   };
 
@@ -434,6 +453,16 @@ export default function ShopOrdersScreen() {
                   ) : null}
                 </View>
 
+                <OrderTrackingTimeline
+                  order={selectedOrder}
+                  onCopyTracking={(code) => {
+                    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
+                      void navigator.clipboard.writeText(code).catch(() => undefined);
+                    }
+                    showToast(`Mã vận đơn: ${code}`, 'info');
+                  }}
+                />
+
                 <View
                   style={[
                     styles.detailBlock,
@@ -473,6 +502,20 @@ export default function ShopOrdersScreen() {
                     </Text>
                   </View>
                   <View style={styles.priceRow}>
+                    <Text style={[styles.blockText, { color: colors.textSecondary }]}>
+                      Phí vận chuyển
+                    </Text>
+                    <Text
+                      style={[
+                        styles.blockText,
+                        { color: selectedOrder.shippingFee === 0 ? colors.primary : colors.text },
+                      ]}>
+                      {selectedOrder.shippingFee > 0
+                        ? formatMoney(selectedOrder.shippingFee, selectedOrder.currency)
+                        : 'Miễn phí'}
+                    </Text>
+                  </View>
+                  <View style={styles.priceRow}>
                     <Text style={[styles.totalLabelBold, { color: colors.text }]}>
                       Tổng cộng
                     </Text>
@@ -489,6 +532,23 @@ export default function ShopOrdersScreen() {
                     title="Thanh toán ngay qua Stripe"
                     onPress={() => void openExternalCheckoutUrl(selectedOrder.checkoutUrl || '')}
                   />
+                ) : null}
+
+                {(selectedOrder.status === 'DELIVERED' || selectedOrder.status === 'SHIPPED') &&
+                !selectedOrder.customerConfirmedAt ? (
+                  <View style={styles.cancelBox}>
+                    {selectedOrder.status === 'DELIVERED' ? (
+                      <StatusBanner
+                        tone="info"
+                        message="Đơn vị vận chuyển đã báo giao hàng thành công. Vui lòng xác nhận khi bạn đã nhận đủ hàng."
+                      />
+                    ) : null}
+                    <AppButton
+                      title="Xác nhận đã nhận được hàng"
+                      loading={confirmingDelivery}
+                      onPress={() => void handleConfirmDelivery()}
+                    />
+                  </View>
                 ) : null}
 
                 {selectedOrder.status === 'REFUNDED' ? (
@@ -715,4 +775,164 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   cancelBox: { gap: Spacing.sm },
+  timelineList: { gap: Spacing.sm, marginTop: 4 },
+  timelineRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm },
+  timelineDotCol: { alignItems: 'center', width: 16, paddingTop: 4 },
+  timelineDot: { width: 10, height: 10, borderRadius: 5 },
+  timelineLine: { width: 2, height: 22, marginTop: 2 },
+  timelineTextCol: { flex: 1 },
+  timelineLabel: { fontSize: 13 },
+  timelineTime: { fontSize: 11, marginTop: 1 },
+  trackingCard: {
+    marginTop: Spacing.xs,
+    borderTopWidth: 1,
+    paddingTop: Spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  trackingInfo: { flex: 1, gap: 2 },
+  trackingCodeText: { fontSize: 13, fontWeight: '700' },
+  copyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 5,
+    borderRadius: Radii.full,
+  },
+  copyBtnText: { fontSize: 11, fontWeight: '700' },
 });
+
+function OrderTrackingTimeline({
+  order,
+  onCopyTracking,
+}: {
+  order: Order;
+  onCopyTracking: (code: string) => void;
+}) {
+  const { colors } = useTheme();
+  const isTerminalCancel = order.status === 'CANCELLED' || order.status === 'REFUNDED';
+
+  const steps: Array<{ label: string; time?: string | null; active: boolean; isError?: boolean }> =
+    isTerminalCancel
+      ? [
+          { label: 'Đặt hàng thành công', time: order.createdAt, active: true },
+          ...(order.confirmedAt
+            ? [{ label: 'Đã xác nhận / Thanh toán', time: order.confirmedAt, active: true }]
+            : []),
+          {
+            label: order.status === 'REFUNDED' ? 'Đã hủy & Hoàn tiền' : 'Đơn hàng đã hủy',
+            time: order.cancelledAt || order.updatedAt,
+            active: true,
+            isError: true,
+          },
+        ]
+      : [
+          { label: 'Đặt hàng thành công', time: order.createdAt, active: true },
+          {
+            label: 'Đã xác nhận / Thanh toán',
+            time: order.confirmedAt,
+            active: order.status !== 'PENDING_PAYMENT',
+          },
+          {
+            label: 'Đang đóng gói chuẩn bị hàng',
+            active: ['PROCESSING', 'SHIPPED', 'DELIVERED'].includes(order.status),
+          },
+          {
+            label: 'Đã bàn giao vận chuyển',
+            time: order.shippedAt,
+            active: ['SHIPPED', 'DELIVERED'].includes(order.status),
+          },
+          {
+            label: 'Giao hàng thành công',
+            time: order.deliveredAt,
+            active: order.status === 'DELIVERED',
+          },
+          {
+            label: 'Khách xác nhận đã nhận hàng',
+            time: order.customerConfirmedAt,
+            active: Boolean(order.customerConfirmedAt),
+          },
+        ];
+
+  return (
+    <View
+      style={[
+        styles.detailBlock,
+        { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+      ]}>
+      <Text style={[styles.blockTitle, { color: colors.text }]}>Hành trình đơn hàng</Text>
+
+      <View style={styles.timelineList}>
+        {steps.map((step, index) => {
+          const dotColor = step.isError
+            ? colors.error
+            : step.active
+              ? colors.primary
+              : colors.border;
+          return (
+            <View key={step.label} style={styles.timelineRow}>
+              <View style={styles.timelineDotCol}>
+                <View style={[styles.timelineDot, { backgroundColor: dotColor }]} />
+                {index < steps.length - 1 ? (
+                  <View
+                    style={[
+                      styles.timelineLine,
+                      { backgroundColor: step.active ? colors.primarySoft : colors.border },
+                    ]}
+                  />
+                ) : null}
+              </View>
+              <View style={styles.timelineTextCol}>
+                <Text
+                  style={[
+                    styles.timelineLabel,
+                    {
+                      color: step.isError
+                        ? colors.error
+                        : step.active
+                          ? colors.text
+                          : colors.textMuted,
+                      fontWeight: step.active ? '700' : '500',
+                    },
+                  ]}>
+                  {step.label}
+                </Text>
+                {step.time ? (
+                  <Text style={[styles.timelineTime, { color: colors.textSecondary }]}>
+                    {formatOrderDate(step.time)}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+          );
+        })}
+      </View>
+
+      {order.trackingCode || order.shippingCarrier ? (
+        <View style={[styles.trackingCard, { borderTopColor: colors.border }]}>
+          <View style={styles.trackingInfo}>
+            <Text style={[styles.timelineTime, { color: colors.textSecondary }]}>
+              Đơn vị: {order.shippingCarrier || 'Standard Express'}
+            </Text>
+            {order.trackingCode ? (
+              <Text selectable style={[styles.trackingCodeText, { color: colors.primary }]}>
+                Mã vận đơn: {order.trackingCode}
+              </Text>
+            ) : null}
+          </View>
+          {order.trackingCode ? (
+            <Pressable
+              onPress={() => onCopyTracking(order.trackingCode || '')}
+              style={[styles.copyBtn, { backgroundColor: colors.primarySoft }]}>
+              <Ionicons name="copy-outline" size={13} color={colors.primary} />
+              <Text style={[styles.copyBtnText, { color: colors.primary }]}>Sao chép</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
