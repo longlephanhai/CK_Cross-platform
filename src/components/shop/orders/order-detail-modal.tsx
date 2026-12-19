@@ -36,6 +36,7 @@ interface OrderDetailModalProps {
   onCancelOrder: (reason?: string) => Promise<void>;
   onConfirmDelivery: (order: Order) => Promise<void>;
   onReorder: (order: Order) => Promise<void>;
+  onOpenReview: (order: Order) => void;
   onCopyTracking: (code: string) => void;
 }
 
@@ -53,6 +54,7 @@ export function OrderDetailModal({
   onCancelOrder,
   onConfirmDelivery,
   onReorder,
+  onOpenReview,
   onCopyTracking,
 }: OrderDetailModalProps) {
   const { colors } = useTheme();
@@ -256,6 +258,15 @@ export function OrderDetailModal({
                   />
                 ) : loadingInvoice ? (
                   <ActivityIndicator size="small" color={colors.primary} />
+                ) : null}
+
+                {order.status === 'DELIVERED' &&
+                order.items.some((item) => Boolean(item.productId)) ? (
+                  <AppButton
+                    title="Đánh giá sản phẩm"
+                    variant="outline"
+                    onPress={() => onOpenReview(order)}
+                  />
                 ) : null}
 
                 {order.status === 'PENDING_PAYMENT' || order.status === 'CONFIRMED' ? (

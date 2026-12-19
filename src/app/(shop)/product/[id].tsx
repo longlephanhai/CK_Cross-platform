@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ProductReviewsSection } from '@/components/shop/product/product-reviews-section';
 import { AppButton } from '@/components/ui/app-button';
 import { StatusBanner } from '@/components/ui/status-banner';
 import { TactilePressable } from '@/components/ui/tactile-pressable';
@@ -339,6 +340,18 @@ export default function ProductDetailScreen() {
 
               <Text style={[styles.productTitle, { color: colors.text }]}>{product.name}</Text>
 
+              {(product.reviewCount ?? 0) > 0 ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Ionicons name="star" size={14} color="#F59E0B" />
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
+                    {Number(product.averageRating ?? 0).toFixed(1)}
+                  </Text>
+                  <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                    ({product.reviewCount} đánh giá)
+                  </Text>
+                </View>
+              ) : null}
+
               {product.shortDescription ? (
                 <Text style={[styles.shortDesc, { color: colors.textSecondary }]}>
                   {product.shortDescription}
@@ -514,6 +527,12 @@ export default function ProductDetailScreen() {
                 </Text>
               </View>
             ) : null}
+
+            <ProductReviewsSection
+              productId={product.id}
+              initialAvg={Number(product.averageRating ?? 0)}
+              initialCount={Number(product.reviewCount ?? 0)}
+            />
 
             {cartNoticeError ? <StatusBanner tone="error" message={cartNoticeError} /> : null}
 

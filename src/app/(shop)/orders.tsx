@@ -17,6 +17,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { openExternalCheckoutUrl } from '@/components/shop/checkout-modal';
 import { OrderCard } from '@/components/shop/orders/order-card';
 import { OrderDetailModal } from '@/components/shop/orders/order-detail-modal';
+import { ReviewOrderModal } from '@/components/shop/orders/review-order-modal';
 import { AppButton } from '@/components/ui/app-button';
 import { StatusBanner } from '@/components/ui/status-banner';
 import { TactilePressable } from '@/components/ui/tactile-pressable';
@@ -70,6 +71,7 @@ export default function ShopOrdersScreen() {
   const [cancelling, setCancelling] = useState(false);
   const [confirmingOrderId, setConfirmingOrderId] = useState<number | null>(null);
   const [reorderingOrderId, setReorderingOrderId] = useState<number | null>(null);
+  const [reviewingOrder, setReviewingOrder] = useState<Order | null>(null);
 
   useEffect(() => {
     const trimmed = searchText.trim();
@@ -443,7 +445,17 @@ export default function ShopOrdersScreen() {
         onCancelOrder={handleCancelOrder}
         onConfirmDelivery={handleConfirmDelivery}
         onReorder={handleReorder}
+        onOpenReview={(item) => {
+          setSelectedOrder(null);
+          setReviewingOrder(item);
+        }}
         onCopyTracking={(code) => showToast(`Đã sao chép mã vận đơn: ${code}`, 'info')}
+      />
+
+      <ReviewOrderModal
+        order={reviewingOrder}
+        onClose={() => setReviewingOrder(null)}
+        onSubmitted={() => void loadOrders()}
       />
     </SafeAreaView>
   );

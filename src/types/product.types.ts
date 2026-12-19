@@ -40,6 +40,8 @@ export interface Product {
   images: ProductImage[];
   specs?: Record<string, string | number | boolean> | null;
   variants: ProductVariant[];
+  averageRating?: number;
+  reviewCount?: number;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;

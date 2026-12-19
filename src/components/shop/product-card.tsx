@@ -187,6 +187,15 @@ export function ProductCard({
           {product.name}
         </Text>
 
+        {(product.reviewCount ?? 0) > 0 ? (
+          <View style={styles.ratingRow}>
+            <Ionicons name="star" size={12} color="#F59E0B" />
+            <Text style={[styles.ratingText, { color: colors.textSecondary }]}>
+              {Number(product.averageRating ?? 0).toFixed(1)} ({product.reviewCount})
+            </Text>
+          </View>
+        ) : null}
+
         {stockLabel ? (
           <View style={styles.stockRow}>
             <View
@@ -448,6 +457,15 @@ const styles = StyleSheet.create({
   variantHint: {
     fontSize: 11,
     lineHeight: 15,
+  },
+  ratingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  ratingText: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   addCartBtn: {
     width: 44,
