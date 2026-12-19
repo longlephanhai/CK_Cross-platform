@@ -28,7 +28,7 @@ const MODULES: QuickModuleCard[] = [
     description: 'Thêm sản phẩm, hình ảnh, giá bán và biến thể SKU.',
     icon: 'cube-outline',
     href: '/(admin)/products',
-    status: 'Sắp triển khai',
+    status: 'Sẵn sàng',
   },
   {
     title: 'Hóa đơn B2B',
