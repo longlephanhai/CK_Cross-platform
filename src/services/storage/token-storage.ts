@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 const KEYS = {
   ACCESS_TOKEN: 'einvoice_access_token',
   REFRESH_TOKEN: 'einvoice_refresh_token',
+  REMEMBERED_USERNAME: 'einvoice_remembered_username',
 } as const;
 
 async function getItem(key: string): Promise<string | null> {
@@ -55,5 +56,17 @@ export const tokenStorage = {
 
   async clearTokens(): Promise<void> {
     await Promise.all([deleteItem(KEYS.ACCESS_TOKEN), deleteItem(KEYS.REFRESH_TOKEN)]);
+  },
+
+  async saveRememberedUsername(username: string): Promise<void> {
+    await setItem(KEYS.REMEMBERED_USERNAME, username);
+  },
+
+  async getRememberedUsername(): Promise<string | null> {
+    return getItem(KEYS.REMEMBERED_USERNAME);
+  },
+
+  async clearRememberedUsername(): Promise<void> {
+    await deleteItem(KEYS.REMEMBERED_USERNAME);
   },
 };

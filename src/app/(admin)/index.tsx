@@ -21,7 +21,7 @@ const MODULES: QuickModuleCard[] = [
     description: 'Tạo, chỉnh sửa và tổ chức cây danh mục cho cửa hàng.',
     icon: 'folder-outline',
     href: '/(admin)/categories',
-    status: 'Sắp triển khai',
+    status: 'Sẵn sàng',
   },
   {
     title: 'Quản lý sản phẩm',

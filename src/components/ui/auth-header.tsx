@@ -7,14 +7,14 @@ import { useTheme } from '@/hooks/use-theme';
 
 interface AuthHeaderProps {
   title: string;
-  subtitle: string;
+  subtitle?: string;
   icon?: keyof typeof Ionicons.glyphMap;
 }
 
 export function AuthHeader({
   title,
   subtitle,
-  icon = 'storefront-outline',
+  icon = 'shield-checkmark-outline',
 }: AuthHeaderProps) {
   const { colors } = useTheme();
 
@@ -30,7 +30,9 @@ export function AuthHeader({
       </View>
 
       <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
-      <Text style={[styles.subtitle, { color: colors.textSecondary }]}>{subtitle}</Text>
+      {subtitle ? (
+        <Text style={[styles.subtitle, { color: colors.textSecondary }]}>{subtitle}</Text>
+      ) : null}
     </View>
   );
 }
