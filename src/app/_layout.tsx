@@ -6,6 +6,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { AuthProvider, useAuth } from '@/contexts/auth-context';
 import { ShopProvider } from '@/contexts/shop-context';
+import { ToastProvider } from '@/contexts/toast-context';
 import { useTheme } from '@/hooks/use-theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -78,7 +79,9 @@ export default function RootLayout() {
   return (
     <AuthProvider>
       <ShopProvider>
-        <RootNavigator />
+        <ToastProvider>
+          <RootNavigator />
+        </ToastProvider>
       </ShopProvider>
     </AuthProvider>
   );

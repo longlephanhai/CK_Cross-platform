@@ -17,6 +17,7 @@ import { ProductFormModal } from '@/components/admin/product-form-modal';
 import { AppButton } from '@/components/ui/app-button';
 import { StatusBanner } from '@/components/ui/status-banner';
 import { Layout, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
+import { useToast } from '@/contexts/toast-context';
 import { useTheme } from '@/hooks/use-theme';
 import { categoryApi } from '@/services/api/category.api';
 import { extractApiErrorMessage } from '@/services/api/client';
@@ -63,6 +64,7 @@ function getDefaultVariant(variants: ProductVariant[]): ProductVariant | null {
 
 export default function AdminProductsScreen() {
   const { colors } = useTheme();
+  const { showToast } = useToast();
   const { width } = useWindowDimensions();
   const isWide = width >= Layout.desktopBreakpoint;
 
@@ -217,9 +219,11 @@ export default function AdminProductsScreen() {
     if (editingId !== undefined) {
       await productApi.update(editingId, payload);
       setFeedback({ tone: 'success', text: 'Đã cập nhật sản phẩm thành công.' });
+      showToast('Đã cập nhật sản phẩm thành công.', 'success');
     } else {
       await productApi.create(payload);
       setFeedback({ tone: 'success', text: 'Đã tạo sản phẩm mới thành công.' });
+      showToast('Đã tạo sản phẩm mới thành công.', 'success');
     }
     await loadData(true);
   };
@@ -230,15 +234,16 @@ export default function AdminProductsScreen() {
     setFeedback(null);
     try {
       await productApi.remove(deletingProduct.id);
-      setFeedback({
-        tone: 'success',
-        text: `Đã xóa sản phẩm "${deletingProduct.name}".`,
-      });
+      const text = `Đã xóa sản phẩm "${deletingProduct.name}".`;
+      setFeedback({ tone: 'success', text });
+      showToast(text, 'success');
       setSelectedIds((prev) => prev.filter((id) => id !== deletingProduct.id));
       setDeletingProduct(null);
       await loadData(true);
     } catch (error) {
-      setFeedback({ tone: 'error', text: extractApiErrorMessage(error) });
+      const err = extractApiErrorMessage(error);
+      setFeedback({ tone: 'error', text: err });
+      showToast(err, 'error');
       setDeletingProduct(null);
     } finally {
       setDeleteLoading(false);

@@ -43,6 +43,12 @@ const NAV_ITEMS: NavItem[] = [
     icon: 'archive-outline',
   },
   {
+    label: 'Đơn hàng',
+    href: '/admin/orders',
+    matchPath: '/admin/orders',
+    icon: 'bag-check-outline',
+  },
+  {
     label: 'Hóa đơn',
     href: '/admin/invoices',
     matchPath: '/admin/invoices',

@@ -16,6 +16,7 @@ import { TactilePressable } from '@/components/ui/tactile-pressable';
 import { Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useShop } from '@/contexts/shop-context';
 import { useTheme } from '@/hooks/use-theme';
+import { InventoryAvailability } from '@/types/inventory.types';
 import { Product } from '@/types/product.types';
 import {
   formatMoney,
@@ -26,6 +27,7 @@ import {
 
 interface ProductCardProps {
   product: Product;
+  availabilityMap?: Record<string, InventoryAvailability>;
   onPress: () => void;
   onAddedToCart?: (product: Product) => void;
   onAddToCartError?: (message: string, product: Product) => void;
@@ -35,6 +37,7 @@ interface ProductCardProps {
 
 export function ProductCard({
   product,
+  availabilityMap,
   onPress,
   onAddedToCart,
   onAddToCartError,
@@ -45,11 +48,32 @@ export function ProductCard({
   const { addToCart, isFavorite, toggleFavorite } = useShop();
   const [adding, setAdding] = useState(false);
 
-  const variant = getDefaultVariant(product.variants ?? []);
+  const variants = product.variants ?? [];
+  const activeVariants = variants.filter((v) => v.isActive);
+  const variant = getDefaultVariant(variants);
   const thumb = getProductThumbnail(product, variant);
   const discountPct = getDiscountPercent(variant);
   const hasDiscount = discountPct > 0 && Boolean(variant?.compareAtPrice);
   const favorited = isFavorite(product.id);
+
+  const hasStockInfo = Boolean(
+    availabilityMap && variants.some((v) => availabilityMap[v.sku] !== undefined),
+  );
+  const defaultAvail = variant && availabilityMap ? availabilityMap[variant.sku] : undefined;
+  const totalAvailableQty = hasStockInfo
+    ? (activeVariants.length > 0 ? activeVariants : variants).reduce(
+        (sum, v) => sum + (availabilityMap?.[v.sku]?.availableQty ?? 0),
+        0,
+      )
+    : null;
+
+  const isDefaultOutOfStock = Boolean(defaultAvail && !defaultAvail.inStock);
+  const isProductOutOfStock = Boolean(hasStockInfo && totalAvailableQty !== null && totalAvailableQty <= 0);
+  const isLowStock = Boolean(
+    !isProductOutOfStock &&
+      ((defaultAvail?.inStock && defaultAvail.isLowStock) ||
+        (totalAvailableQty !== null && totalAvailableQty > 0 && totalAvailableQty <= 5)),
+  );
 
   const handleToggleFavorite = (e?: GestureResponderEvent) => {
     e?.stopPropagation?.();
@@ -58,7 +82,7 @@ export function ProductCard({
 
   const handleQuickAdd = async (e?: GestureResponderEvent) => {
     e?.stopPropagation?.();
-    if (adding) return;
+    if (adding || isProductOutOfStock || isDefaultOutOfStock) return;
     if (!variant) {
       onPress();
       return;
@@ -76,22 +100,37 @@ export function ProductCard({
     }
   };
 
+  const stockLabel = (() => {
+    if (!hasStockInfo) return null;
+    if (isProductOutOfStock) return 'Hết hàng';
+    if (isDefaultOutOfStock && totalAvailableQty && totalAvailableQty > 0) {
+      return `Còn ${totalAvailableQty} (bản khác)`;
+    }
+    const qty = defaultAvail?.availableQty ?? totalAvailableQty ?? 0;
+    return isLowStock ? `Sắp hết: còn ${qty}` : `Còn ${qty}`;
+  })();
+
   return (
     <TactilePressable
       onPress={onPress}
-      pressScale={0.975}
-      pressOpacity={0.92}
+      disabled={isProductOutOfStock}
+      pressScale={isProductOutOfStock ? 1 : 0.975}
+      pressOpacity={isProductOutOfStock ? 1 : 0.92}
       style={[
         styles.card,
         Shadows.sm,
         {
           backgroundColor: colors.surface,
           borderColor: colors.border,
+          opacity: isProductOutOfStock ? 0.68 : 1,
         },
         style,
       ]}
       accessibilityRole={Platform.OS === 'web' ? undefined : 'button'}
-      accessibilityLabel={product.name}>
+      accessibilityState={{ disabled: isProductOutOfStock }}
+      accessibilityLabel={
+        isProductOutOfStock ? `${product.name} - Hết hàng` : product.name
+      }>
       {/* Square 1:1 Image Container */}
       <View style={[styles.imageWrap, { backgroundColor: colors.surfaceElevated }]}>
         {thumb ? (
@@ -100,7 +139,13 @@ export function ProductCard({
           <Ionicons name="cube-outline" size={34} color={colors.primary} />
         )}
 
-        {discountPct > 0 ? (
+        {isProductOutOfStock ? (
+          <View style={styles.outOfStockOverlay}>
+            <View style={[styles.outOfStockPill, { backgroundColor: colors.error }]}>
+              <Text style={styles.outOfStockPillText}>Hết hàng</Text>
+            </View>
+          </View>
+        ) : discountPct > 0 ? (
           <View style={[styles.discountBadge, { backgroundColor: colors.error }]}>
             <Text style={styles.discountText}>-{discountPct}%</Text>
           </View>
@@ -109,6 +154,7 @@ export function ProductCard({
         {/* 44x44px Favorite Tap Target */}
         <TactilePressable
           onPress={handleToggleFavorite}
+          disabled={isProductOutOfStock}
           minTapTarget
           pressScale={0.88}
           style={styles.favoriteTapArea}
@@ -141,13 +187,47 @@ export function ProductCard({
           {product.name}
         </Text>
 
+        {stockLabel ? (
+          <View style={styles.stockRow}>
+            <View
+              style={[
+                styles.stockBadge,
+                {
+                  backgroundColor: isProductOutOfStock
+                    ? colors.errorSoft
+                    : isLowStock
+                      ? colors.warningSoft
+                      : colors.successSoft,
+                },
+              ]}>
+              <Text
+                style={[
+                  styles.stockBadgeText,
+                  {
+                    color: isProductOutOfStock
+                      ? colors.error
+                      : isLowStock
+                        ? colors.warning
+                        : colors.success,
+                  },
+                ]}
+                numberOfLines={1}>
+                {stockLabel}
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
         <View style={styles.footerRow}>
           <View style={styles.priceCol}>
             {variant ? (
               <>
                 <View style={styles.priceHighlightRow}>
                   <Text
-                    style={[styles.price, { color: colors.primary }]}
+                    style={[
+                      styles.price,
+                      { color: isProductOutOfStock ? colors.textMuted : colors.primary },
+                    ]}
                     numberOfLines={1}>
                     {formatMoney(variant.price, variant.currency)}
                   </Text>
@@ -161,9 +241,11 @@ export function ProductCard({
                       {formatMoney(variant.compareAtPrice, variant.currency)}
                     </Text>
                   ) : (
-                    <Text style={[styles.variantHint, { color: colors.textSecondary }]} numberOfLines={1}>
-                      {(product.variants?.length ?? 0) > 1
-                        ? `${product.variants.length} phiên bản`
+                    <Text
+                      style={[styles.variantHint, { color: colors.textSecondary }]}
+                      numberOfLines={1}>
+                      {variants.length > 1
+                        ? `${variants.length} phiên bản`
                         : variant.unit || 'Chính hãng'}
                     </Text>
                   )}
@@ -174,26 +256,45 @@ export function ProductCard({
             )}
           </View>
 
-          {/* 44x44px Quick Add-to-Cart Tap Target */}
+          {/* 44x44px Quick Add-to-Cart Tap Target (disabled when out of stock) */}
           <TactilePressable
             onPress={(e) => void handleQuickAdd(e)}
-            disabled={adding}
+            disabled={adding || isProductOutOfStock || isDefaultOutOfStock}
             minTapTarget
-            pressScale={0.9}
+            pressScale={isProductOutOfStock || isDefaultOutOfStock ? 1 : 0.9}
             style={[
               styles.addCartBtn,
               {
-                backgroundColor: colors.primarySoft,
-                borderColor: colors.primary,
+                backgroundColor:
+                  isProductOutOfStock || isDefaultOutOfStock
+                    ? colors.surfaceElevated
+                    : colors.primarySoft,
+                borderColor:
+                  isProductOutOfStock || isDefaultOutOfStock ? colors.border : colors.primary,
                 opacity: adding ? 0.7 : 1,
               },
             ]}
             accessibilityRole="button"
-            accessibilityLabel={`Thêm ${product.name} vào giỏ hàng`}>
+            accessibilityState={{
+              disabled: adding || isProductOutOfStock || isDefaultOutOfStock,
+            }}
+            accessibilityLabel={
+              isProductOutOfStock || isDefaultOutOfStock
+                ? `${product.name} đã hết hàng`
+                : `Thêm ${product.name} vào giỏ hàng`
+            }>
             {adding ? (
               <ActivityIndicator size="small" color={colors.primary} />
             ) : (
-              <Ionicons name="bag-add-outline" size={19} color={colors.primary} />
+              <Ionicons
+                name={
+                  isProductOutOfStock || isDefaultOutOfStock ? 'ban-outline' : 'bag-add-outline'
+                }
+                size={19}
+                color={
+                  isProductOutOfStock || isDefaultOutOfStock ? colors.textMuted : colors.primary
+                }
+              />
             )}
           </TactilePressable>
         </View>
@@ -221,6 +322,27 @@ const styles = StyleSheet.create({
   productImage: {
     width: '100%',
     height: '100%',
+  },
+  outOfStockOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(15, 23, 42, 0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  outOfStockPill: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 5,
+    borderRadius: Radii.full,
+  },
+  outOfStockPillText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.3,
   },
   discountBadge: {
     position: 'absolute',
@@ -275,6 +397,21 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     fontWeight: '600',
     minHeight: 38,
+  },
+  stockRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 2,
+  },
+  stockBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radii.sm,
+  },
+  stockBadgeText: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '700',
   },
   footerRow: {
     flexDirection: 'row',

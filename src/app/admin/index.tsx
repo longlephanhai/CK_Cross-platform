@@ -38,6 +38,13 @@ const MODULES: QuickModuleCard[] = [
     status: 'Sẵn sàng',
   },
   {
+    title: 'Quản lý đơn hàng',
+    description: 'Theo dõi đơn đặt hàng, cập nhật trạng thái giao hàng và hoàn tiền Stripe.',
+    icon: 'bag-check-outline',
+    href: '/admin/orders',
+    status: 'Sẵn sàng',
+  },
+  {
     title: 'Hóa đơn B2B',
     description: 'Tạo hóa đơn điện tử và gửi email đính kèm PDF cho khách.',
     icon: 'receipt-outline',

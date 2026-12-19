@@ -150,6 +150,11 @@ export function ShopMenuDrawer({
             {isAuthenticated ? (
               <>
                 <DrawerItem
+                  icon="bag-check-outline"
+                  label="Đơn hàng của tôi"
+                  onPress={() => navigateTo('/(shop)/orders')}
+                />
+                <DrawerItem
                   icon="person-circle-outline"
                   label="Hồ sơ tài khoản"
                   onPress={() => navigateTo('/(shop)/profile')}

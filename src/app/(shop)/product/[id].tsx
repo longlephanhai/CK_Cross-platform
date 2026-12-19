@@ -17,6 +17,7 @@ import { StatusBanner } from '@/components/ui/status-banner';
 import { TactilePressable } from '@/components/ui/tactile-pressable';
 import { Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useShop } from '@/contexts/shop-context';
+import { useToast } from '@/contexts/toast-context';
 import { useTheme } from '@/hooks/use-theme';
 import { extractApiErrorMessage } from '@/services/api/client';
 import { inventoryApi } from '@/services/api/inventory.api';
@@ -28,6 +29,7 @@ import { formatMoney } from '@/utils/product-format';
 export default function ProductDetailScreen() {
   const { colors } = useTheme();
   const { addToCart, cartCount, isFavorite, toggleFavorite } = useShop();
+  const { showToast } = useToast();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -157,11 +159,13 @@ export default function ProductDetailScreen() {
     try {
       const res = await addToCart(product, selectedVariant, 1);
       if (res.ok) {
-        setNotice(
-          `Đã thêm "${product.name} (${selectedVariant.name})" vào giỏ hàng.`,
-        );
+        const msg = `Đã thêm "${product.name} (${selectedVariant.name})" vào giỏ hàng.`;
+        setNotice(msg);
+        showToast(msg, 'success');
       } else {
-        setCartNoticeError(res.error ?? 'Không thể thêm sản phẩm vào giỏ hàng.');
+        const err = res.error ?? 'Không thể thêm sản phẩm vào giỏ hàng.';
+        setCartNoticeError(err);
+        showToast(err, 'error');
       }
     } finally {
       setAddingToCart(false);

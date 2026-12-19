@@ -17,11 +17,14 @@ import { ShopMobileHeader } from '@/components/shop/shop-mobile-header';
 import { StatusBanner } from '@/components/ui/status-banner';
 import { TactilePressable } from '@/components/ui/tactile-pressable';
 import { Layout, Radii, Spacing, Typography } from '@/constants/theme';
+import { useToast } from '@/contexts/toast-context';
 import { useTheme } from '@/hooks/use-theme';
 import { categoryApi } from '@/services/api/category.api';
 import { extractApiErrorMessage } from '@/services/api/client';
+import { inventoryApi } from '@/services/api/inventory.api';
 import { productApi } from '@/services/api/product.api';
 import { Category } from '@/types/category.types';
+import { InventoryAvailability } from '@/types/inventory.types';
 import { Product, ProductSortOption } from '@/types/product.types';
 
 const QUICK_KEYWORDS = ['Laptop', 'Tai nghe', 'Bàn phím', 'Chuột', 'Màn hình', 'Phụ kiện'];
@@ -35,6 +38,7 @@ const SORT_OPTIONS: Array<{ value: ProductSortOption; label: string }> = [
 
 export default function ShopSearchScreen() {
   const { colors } = useTheme();
+  const { showToast } = useToast();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -50,10 +54,12 @@ export default function ShopSearchScreen() {
   const [sortBy, setSortBy] = useState<ProductSortOption>('newest');
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [availabilityMap, setAvailabilityMap] = useState<Record<string, InventoryAvailability>>(
+    {},
+  );
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -71,12 +77,6 @@ export default function ShopSearchScreen() {
     }, 250);
     return () => clearTimeout(timer);
   }, [query, debouncedQuery]);
-
-  useEffect(() => {
-    if (!toastMsg) return;
-    const t = setTimeout(() => setToastMsg(null), 2200);
-    return () => clearTimeout(t);
-  }, [toastMsg]);
 
   useEffect(() => {
     let active = true;
@@ -110,6 +110,20 @@ export default function ShopSearchScreen() {
       });
       setProducts(prodRes.items);
       setTotal(prodRes.total);
+
+      const skus = Array.from(
+        new Set(prodRes.items.flatMap((p) => (p.variants ?? []).map((v) => v.sku).filter(Boolean))),
+      );
+      if (skus.length > 0) {
+        const availList = await inventoryApi.checkAvailability(skus).catch(() => []);
+        const nextMap: Record<string, InventoryAvailability> = {};
+        for (const row of availList) {
+          nextMap[row.sku] = row;
+        }
+        setAvailabilityMap(nextMap);
+      } else {
+        setAvailabilityMap({});
+      }
     } catch (error) {
       setErrorMsg(extractApiErrorMessage(error));
     } finally {
@@ -366,7 +380,6 @@ export default function ShopSearchScreen() {
           </Text>
         </View>
 
-        {toastMsg ? <StatusBanner tone="success" message={toastMsg} /> : null}
         {errorMsg ? <StatusBanner tone="error" message={errorMsg} /> : null}
 
         {loading ? (
@@ -415,12 +428,13 @@ export default function ShopSearchScreen() {
                 ]}>
                 <ProductCard
                   product={product}
+                  availabilityMap={availabilityMap}
                   onPress={() => router.push(`/(shop)/product/${product.id}`)}
                   onAddedToCart={(p) => {
                     setErrorMsg(null);
-                    setToastMsg(`Đã thêm "${p.name}" vào giỏ hàng`);
+                    showToast(`Đã thêm "${p.name}" vào giỏ hàng`, 'success');
                   }}
-                  onAddToCartError={(msg) => setErrorMsg(msg)}
+                  onAddToCartError={(msg) => showToast(msg, 'error')}
                 />
               </View>
             ))}

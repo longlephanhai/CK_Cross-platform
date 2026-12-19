@@ -8,7 +8,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { useAuth } from '@/contexts/auth-context';
 import { cartApi } from '@/services/api/cart.api';
@@ -208,6 +208,19 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       active = false;
     };
   }, [isHydrating, isAuthenticated]);
+
+  useEffect(() => {
+    if (isHydrating || Platform.OS === 'web') return;
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void cartApi
+          .getCart()
+          .then((summary) => setCart(summary))
+          .catch(() => undefined);
+      }
+    });
+    return () => sub.remove();
+  }, [isHydrating]);
 
   const addToCart = useCallback(
     async (

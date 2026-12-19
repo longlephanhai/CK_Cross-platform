@@ -19,11 +19,14 @@ import { AppButton } from '@/components/ui/app-button';
 import { StatusBanner } from '@/components/ui/status-banner';
 import { TactilePressable } from '@/components/ui/tactile-pressable';
 import { Layout, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
+import { useToast } from '@/contexts/toast-context';
 import { useTheme } from '@/hooks/use-theme';
 import { categoryApi } from '@/services/api/category.api';
 import { extractApiErrorMessage } from '@/services/api/client';
+import { inventoryApi } from '@/services/api/inventory.api';
 import { productApi } from '@/services/api/product.api';
 import { Category } from '@/types/category.types';
+import { InventoryAvailability } from '@/types/inventory.types';
 import { Product, ProductSortOption } from '@/types/product.types';
 import { getDefaultVariant, getDiscountPercent } from '@/utils/product-format';
 
@@ -64,6 +67,7 @@ const WEB_SNAP_ITEM_STYLE =
 
 export default function ShopHomeScreen() {
   const { colors } = useTheme();
+  const { showToast } = useToast();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ categoryId?: string }>();
@@ -83,13 +87,15 @@ export default function ShopHomeScreen() {
   const carouselCardGap = Spacing.sm + 2;
 
   const [products, setProducts] = useState<Product[]>([]);
+  const [availabilityMap, setAvailabilityMap] = useState<Record<string, InventoryAvailability>>(
+    {},
+  );
   const [categories, setCategories] = useState<Category[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [scrolled, setScrolled] = useState(false);
 
   const [search, setSearch] = useState('');
@@ -117,12 +123,6 @@ export default function ShopHomeScreen() {
     }, 250);
     return () => clearTimeout(timer);
   }, [search, debouncedSearch]);
-
-  useEffect(() => {
-    if (!toastMsg) return;
-    const timer = setTimeout(() => setToastMsg(null), 2200);
-    return () => clearTimeout(timer);
-  }, [toastMsg]);
 
   useEffect(() => {
     let active = true;
@@ -157,6 +157,20 @@ export default function ShopHomeScreen() {
       setProducts(productRes.items);
       setTotal(productRes.total);
       setTotalPages(productRes.totalPages);
+
+      const skus = Array.from(
+        new Set(productRes.items.flatMap((p) => (p.variants ?? []).map((v) => v.sku).filter(Boolean))),
+      );
+      if (skus.length > 0) {
+        const availList = await inventoryApi.checkAvailability(skus).catch(() => []);
+        const nextMap: Record<string, InventoryAvailability> = {};
+        for (const row of availList) {
+          nextMap[row.sku] = row;
+        }
+        setAvailabilityMap(nextMap);
+      } else {
+        setAvailabilityMap({});
+      }
     } catch (error) {
       setErrorMsg(extractApiErrorMessage(error));
     } finally {
@@ -238,7 +252,6 @@ export default function ShopHomeScreen() {
         scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
-        {toastMsg ? <StatusBanner tone="success" message={toastMsg} /> : null}
         {errorMsg ? <StatusBanner tone="error" message={errorMsg} /> : null}
 
         {/* Horizontal Snap Section 1: Featured Categories */}
@@ -515,12 +528,13 @@ export default function ShopHomeScreen() {
                   <ProductCard
                     compact
                     product={product}
+                    availabilityMap={availabilityMap}
                     onPress={() => router.push(`/(shop)/product/${product.id}`)}
                     onAddedToCart={(p) => {
                       setErrorMsg(null);
-                      setToastMsg(`Đã thêm "${p.name}" vào giỏ hàng`);
+                      showToast(`Đã thêm "${p.name}" vào giỏ hàng`, 'success');
                     }}
-                    onAddToCartError={(msg) => setErrorMsg(msg)}
+                    onAddToCartError={(msg) => showToast(msg, 'error')}
                   />
                 </View>
               ))}
@@ -564,12 +578,13 @@ export default function ShopHomeScreen() {
                   <ProductCard
                     compact
                     product={product}
+                    availabilityMap={availabilityMap}
                     onPress={() => router.push(`/(shop)/product/${product.id}`)}
                     onAddedToCart={(p) => {
                       setErrorMsg(null);
-                      setToastMsg(`Đã thêm "${p.name}" vào giỏ hàng`);
+                      showToast(`Đã thêm "${p.name}" vào giỏ hàng`, 'success');
                     }}
-                    onAddToCartError={(msg) => setErrorMsg(msg)}
+                    onAddToCartError={(msg) => showToast(msg, 'error')}
                   />
                 </View>
               ))}
@@ -668,12 +683,13 @@ export default function ShopHomeScreen() {
                 ]}>
                 <ProductCard
                   product={product}
+                  availabilityMap={availabilityMap}
                   onPress={() => router.push(`/(shop)/product/${product.id}`)}
                   onAddedToCart={(p) => {
                     setErrorMsg(null);
-                    setToastMsg(`Đã thêm "${p.name}" vào giỏ hàng`);
+                    showToast(`Đã thêm "${p.name}" vào giỏ hàng`, 'success');
                   }}
-                  onAddToCartError={(msg) => setErrorMsg(msg)}
+                  onAddToCartError={(msg) => showToast(msg, 'error')}
                 />
               </View>
             ))}

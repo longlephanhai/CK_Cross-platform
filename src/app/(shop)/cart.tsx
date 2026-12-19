@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { CheckoutModal } from '@/components/shop/checkout-modal';
 import { AppButton } from '@/components/ui/app-button';
 import { StatusBanner } from '@/components/ui/status-banner';
 import { TactilePressable } from '@/components/ui/tactile-pressable';
@@ -23,7 +24,7 @@ import { formatMoney } from '@/utils/product-format';
 
 export default function ShopCartScreen() {
   const { colors } = useTheme();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, profile, user } = useAuth();
   const {
     cartItems,
     cartCount,
@@ -45,6 +46,11 @@ export default function ShopCartScreen() {
 
   const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [checkoutModalVisible, setCheckoutModalVisible] = useState(false);
+
+  const defaultEmail = profile?.email || user?.email || '';
+  const defaultName =
+    [profile?.lastName, profile?.firstName].filter(Boolean).join(' ') || user?.name || '';
 
   const handleCheckoutPress = () => {
     if (!isAuthenticated) {
@@ -52,13 +58,14 @@ export default function ShopCartScreen() {
       return;
     }
     if (cartHasIssues) {
-      setActionError('Vui lòng điều chỉnh hoặc xóa các sản phẩm hết hàng / vượt tồn kho trước khi đặt hàng.');
+      setActionError(
+        'Vui lòng điều chỉnh hoặc xóa các sản phẩm hết hàng / vượt tồn kho trước khi đặt hàng.',
+      );
       return;
     }
     setActionError(null);
-    setCheckoutNotice(
-      `Đã ghi nhận ${cartCount} sản phẩm (${formatMoney(cartGrandTotal, cartCurrency)}). Bước tạo đơn & thanh toán sẽ được nối ở Step 4–5 (Payment & Order).`,
-    );
+    setCheckoutNotice(null);
+    setCheckoutModalVisible(true);
   };
 
   const handleStep = async (sku: string, nextQuantity: number) => {
@@ -363,6 +370,25 @@ export default function ShopCartScreen() {
           </View>
         </>
       )}
+
+      <CheckoutModal
+        visible={checkoutModalVisible}
+        onClose={() => setCheckoutModalVisible(false)}
+        totalCount={cartCount}
+        subtotal={cartSubtotal}
+        vatAmount={cartVatAmount}
+        grandTotal={cartGrandTotal}
+        currency={cartCurrency}
+        defaultEmail={defaultEmail}
+        defaultName={defaultName}
+        onCompleted={async (order) => {
+          setCheckoutNotice(
+            `Đơn hàng ${order.orderNumber} đã được tạo (${formatMoney(order.totalAmount, order.currency)}).`,
+          );
+          await refreshCart();
+        }}
+        onViewOrders={() => router.push('/(shop)/orders')}
+      />
     </SafeAreaView>
   );
 }

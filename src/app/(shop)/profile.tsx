@@ -187,15 +187,18 @@ export default function ShopProfileScreen() {
 
               <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
-              <View style={styles.shortcutRow}>
-                <Ionicons name="bag-check-outline" size={20} color={colors.textSecondary} />
+              <TactilePressable
+                onPress={() => router.push('/(shop)/orders')}
+                style={styles.shortcutRow}>
+                <Ionicons name="bag-check-outline" size={20} color={colors.primary} />
                 <View style={styles.infoTextWrap}>
                   <Text style={[styles.infoTitle, { color: colors.text }]}>Đơn hàng của tôi</Text>
                   <Text style={[styles.infoDesc, { color: colors.textSecondary }]}>
-                    Sẽ mở khóa sau khi hoàn thiện luồng Thanh toán.
+                    Theo dõi trạng thái thanh toán, giao hàng & hủy đơn.
                   </Text>
                 </View>
-              </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+              </TactilePressable>
 
               <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
