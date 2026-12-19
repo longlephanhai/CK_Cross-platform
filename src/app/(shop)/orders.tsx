@@ -138,6 +138,8 @@ export default function ShopOrdersScreen() {
 
   const handleCancelOrder = async () => {
     if (!selectedOrder) return;
+    const wasConfirmedStripe =
+      selectedOrder.status === 'CONFIRMED' && selectedOrder.paymentMethod === 'STRIPE';
     setCancelling(true);
     setErrorMsg(null);
     try {
@@ -147,7 +149,11 @@ export default function ShopOrdersScreen() {
       );
       setSelectedOrder(updated);
       setCancelReason('');
-      setFeedback(`Đã hủy đơn hàng ${updated.orderNumber}.`);
+      setFeedback(
+        updated.status === 'REFUNDED' || wasConfirmedStripe
+          ? `Đã hủy đơn hàng ${updated.orderNumber} và gửi yêu cầu hoàn tiền qua Stripe.`
+          : `Đã hủy đơn hàng ${updated.orderNumber}.`,
+      );
       await loadOrders();
     } catch (error) {
       setErrorMsg(extractApiErrorMessage(error));
@@ -485,9 +491,23 @@ export default function ShopOrdersScreen() {
                   />
                 ) : null}
 
+                {selectedOrder.status === 'REFUNDED' ? (
+                  <StatusBanner
+                    tone="info"
+                    message={`Đơn hàng đã được hoàn tiền (${formatMoney(
+                      selectedOrder.totalAmount,
+                      selectedOrder.currency,
+                    )}) về phương thức thanh toán ban đầu.`}
+                  />
+                ) : null}
+
                 {orderInvoice?.fileUrl ? (
                   <AppButton
-                    title="Xem / Tải hóa đơn PDF"
+                    title={
+                      orderInvoice.status?.toLowerCase() === 'refunded'
+                        ? 'Xem / Tải hóa đơn PDF (Đã hoàn tiền)'
+                        : 'Xem / Tải hóa đơn PDF'
+                    }
                     variant="outline"
                     onPress={() => void openExternalCheckoutUrl(orderInvoice.fileUrl || '')}
                   />

@@ -1,4 +1,4 @@
-export type InvoiceStatus = 'CREATED' | 'SENT' | 'PAID';
+export type InvoiceStatus = 'created' | 'sent' | 'paid' | 'refunded';
 
 export interface InvoiceClient {
   name: string;

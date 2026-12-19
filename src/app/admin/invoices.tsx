@@ -29,16 +29,23 @@ const PAGE_LIMIT = 15;
 
 const STATUS_TABS: Array<{ label: string; value?: InvoiceStatus }> = [
   { label: 'Tất cả' },
-  { label: 'Mới tạo', value: 'CREATED' },
-  { label: 'Đã gửi', value: 'SENT' },
-  { label: 'Đã thanh toán', value: 'PAID' },
+  { label: 'Mới tạo', value: 'created' },
+  { label: 'Đã gửi', value: 'sent' },
+  { label: 'Đã thanh toán', value: 'paid' },
+  { label: 'Đã hoàn tiền', value: 'refunded' },
 ];
 
-const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
-  CREATED: 'Mới tạo',
-  SENT: 'Đã gửi',
-  PAID: 'Đã thanh toán',
+const INVOICE_STATUS_LABELS: Record<string, string> = {
+  created: 'Mới tạo',
+  sent: 'Đã gửi',
+  paid: 'Đã thanh toán',
+  refunded: 'Đã hoàn tiền',
 };
+
+function getInvoiceStatusLabel(status?: string): string {
+  if (!status) return '';
+  return INVOICE_STATUS_LABELS[status.toLowerCase()] ?? status;
+}
 
 export default function AdminInvoicesScreen() {
   const { colors } = useTheme();
@@ -285,9 +292,27 @@ export default function AdminInvoicesScreen() {
                   </Text>
                 </View>
 
-                <View style={[styles.statusPill, { backgroundColor: colors.primarySoft }]}>
-                  <Text style={[styles.statusPillText, { color: colors.primary }]}>
-                    {INVOICE_STATUS_LABELS[inv.status]}
+                <View
+                  style={[
+                    styles.statusPill,
+                    {
+                      backgroundColor:
+                        inv.status?.toLowerCase() === 'refunded'
+                          ? colors.surfaceElevated
+                          : colors.primarySoft,
+                    },
+                  ]}>
+                  <Text
+                    style={[
+                      styles.statusPillText,
+                      {
+                        color:
+                          inv.status?.toLowerCase() === 'refunded'
+                            ? colors.error
+                            : colors.primary,
+                      },
+                    ]}>
+                    {getInvoiceStatusLabel(inv.status)}
                   </Text>
                 </View>
               </View>
@@ -306,7 +331,7 @@ export default function AdminInvoicesScreen() {
                     />
                   ) : null}
 
-                  {inv.status === 'CREATED' ? (
+                  {inv.status?.toLowerCase() === 'created' ? (
                     <AppButton
                       title="Gửi hóa đơn"
                       loading={sendingId === inv.id}
