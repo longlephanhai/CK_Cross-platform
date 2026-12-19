@@ -1,7 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { Image, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Image,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components/ui/app-button';
@@ -20,6 +28,14 @@ export default function ShopCartScreen() {
     cartItems,
     cartCount,
     cartSubtotal,
+    cartVatAmount,
+    cartGrandTotal,
+    cartCurrency,
+    cartHasIssues,
+    cartLoading,
+    cartMutating,
+    cartError,
+    refreshCart,
     updateCartQuantity,
     removeFromCart,
     clearCart,
@@ -28,18 +44,49 @@ export default function ShopCartScreen() {
   const insets = useSafeAreaInsets();
 
   const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
-
-  const primaryCurrency = cartItems[0]?.currency ?? 'vnd';
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const handleCheckoutPress = () => {
     if (!isAuthenticated) {
       router.push('/(auth)/login');
       return;
     }
+    if (cartHasIssues) {
+      setActionError('Vui lòng điều chỉnh hoặc xóa các sản phẩm hết hàng / vượt tồn kho trước khi đặt hàng.');
+      return;
+    }
+    setActionError(null);
     setCheckoutNotice(
-      `Đã ghi nhận ${cartCount} sản phẩm (${formatMoney(cartSubtotal, primaryCurrency)}). Cổng thanh toán & phát hành hóa đơn sẽ hoàn tất ở bước tiếp theo.`,
+      `Đã ghi nhận ${cartCount} sản phẩm (${formatMoney(cartGrandTotal, cartCurrency)}). Bước tạo đơn & thanh toán sẽ được nối ở Step 4–5 (Payment & Order).`,
     );
   };
+
+  const handleStep = async (sku: string, nextQuantity: number) => {
+    setActionError(null);
+    const res = await updateCartQuantity(sku, nextQuantity);
+    if (!res.ok && res.error) {
+      setActionError(res.error);
+    }
+  };
+
+  const handleRemove = async (sku: string) => {
+    setActionError(null);
+    const res = await removeFromCart(sku);
+    if (!res.ok && res.error) {
+      setActionError(res.error);
+    }
+  };
+
+  const handleClear = async () => {
+    setActionError(null);
+    setCheckoutNotice(null);
+    const res = await clearCart();
+    if (!res.ok && res.error) {
+      setActionError(res.error);
+    }
+  };
+
+  const activeError = actionError || cartError;
 
   return (
     <SafeAreaView
@@ -66,29 +113,47 @@ export default function ShopCartScreen() {
           ) : null}
         </View>
 
-        {cartItems.length > 0 ? (
+        <View style={styles.headerActions}>
           <TactilePressable
-            onPress={() => {
-              clearCart();
-              setCheckoutNotice(null);
-            }}
+            onPress={() => void refreshCart()}
+            disabled={cartLoading}
             minTapTarget
-            style={styles.clearBtn}
+            style={styles.refreshBtn}
             accessibilityRole="button"
-            accessibilityLabel="Xóa tất cả giỏ hàng">
-            <Ionicons name="trash-outline" size={18} color={colors.error} />
-            <Text style={[styles.clearText, { color: colors.error }]}>Xóa hết</Text>
+            accessibilityLabel="Làm mới giỏ hàng">
+            <Ionicons name="refresh-outline" size={19} color={colors.textSecondary} />
           </TactilePressable>
-        ) : null}
+
+          {cartItems.length > 0 ? (
+            <TactilePressable
+              onPress={() => void handleClear()}
+              disabled={cartMutating}
+              minTapTarget
+              style={styles.clearBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Xóa tất cả giỏ hàng">
+              <Ionicons name="trash-outline" size={18} color={colors.error} />
+              <Text style={[styles.clearText, { color: colors.error }]}>Xóa hết</Text>
+            </TactilePressable>
+          ) : null}
+        </View>
       </View>
 
-      {cartItems.length === 0 ? (
+      {cartLoading && cartItems.length === 0 ? (
+        <View style={styles.centerBox}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={[styles.centerText, { color: colors.textSecondary }]}>
+            Đang đồng bộ giỏ hàng...
+          </Text>
+        </View>
+      ) : cartItems.length === 0 ? (
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={[
             styles.emptyContainer,
             { paddingBottom: Spacing['2xl'] + insets.bottom + 24 },
           ]}>
+          {activeError ? <StatusBanner tone="error" message={activeError} /> : null}
           <View
             style={[
               styles.emptyCard,
@@ -118,89 +183,154 @@ export default function ShopCartScreen() {
               { paddingBottom: Spacing['2xl'] + 16 },
             ]}
             showsVerticalScrollIndicator={false}>
+            {activeError ? <StatusBanner tone="error" message={activeError} /> : null}
+            {cartHasIssues ? (
+              <StatusBanner
+                tone="info"
+                message="Một số sản phẩm trong giỏ đã hết hàng hoặc vượt số lượng tồn kho hiện tại. Vui lòng điều chỉnh trước khi đặt."
+              />
+            ) : null}
             {checkoutNotice ? <StatusBanner tone="info" message={checkoutNotice} /> : null}
 
-            {cartItems.map((item) => (
-              <View
-                key={item.variantId}
-                style={[
-                  styles.itemCard,
-                  Shadows.sm,
-                  { backgroundColor: colors.surface, borderColor: colors.border },
-                ]}>
-                <TactilePressable
-                  onPress={() => router.push(`/(shop)/product/${item.productId}`)}
-                  style={[styles.itemThumbWrap, { backgroundColor: colors.surfaceElevated }]}>
-                  {item.imageUrl ? (
-                    <Image source={{ uri: item.imageUrl }} style={styles.itemThumb} />
-                  ) : (
-                    <Ionicons name="cube-outline" size={28} color={colors.primary} />
-                  )}
-                </TactilePressable>
+            {cartItems.map((item) => {
+              const disableIncrement =
+                cartMutating || item.outOfStock || item.quantity >= item.availableQty;
 
-                <View style={styles.itemBody}>
-                  <View style={styles.itemTopRow}>
-                    <TactilePressable
-                      onPress={() => router.push(`/(shop)/product/${item.productId}`)}
-                      style={styles.itemTitlePress}>
-                      <Text style={[styles.itemTitle, { color: colors.text }]} numberOfLines={2}>
-                        {item.productName}
-                      </Text>
-                    </TactilePressable>
+              return (
+                <View
+                  key={item.sku}
+                  style={[
+                    styles.itemCard,
+                    Shadows.sm,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor:
+                        item.outOfStock || item.exceedsStock ? colors.error : colors.border,
+                    },
+                  ]}>
+                  <TactilePressable
+                    onPress={() => {
+                      if (item.productId) {
+                        router.push(`/(shop)/product/${item.productId}`);
+                      }
+                    }}
+                    style={[styles.itemThumbWrap, { backgroundColor: colors.surfaceElevated }]}>
+                    {item.imageUrl ? (
+                      <Image source={{ uri: item.imageUrl }} style={styles.itemThumb} />
+                    ) : (
+                      <Ionicons name="cube-outline" size={28} color={colors.primary} />
+                    )}
+                  </TactilePressable>
 
-                    <TactilePressable
-                      onPress={() => removeFromCart(item.variantId)}
-                      minTapTarget
-                      pressScale={0.88}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Xóa ${item.productName}`}>
-                      <Ionicons name="close-outline" size={20} color={colors.textMuted} />
-                    </TactilePressable>
-                  </View>
+                  <View style={styles.itemBody}>
+                    <View style={styles.itemTopRow}>
+                      <TactilePressable
+                        onPress={() => {
+                          if (item.productId) {
+                            router.push(`/(shop)/product/${item.productId}`);
+                          }
+                        }}
+                        style={styles.itemTitlePress}>
+                        <Text style={[styles.itemTitle, { color: colors.text }]} numberOfLines={2}>
+                          {item.productName}
+                        </Text>
+                      </TactilePressable>
 
-                  <Text style={[styles.itemVariant, { color: colors.textSecondary }]} numberOfLines={1}>
-                    {item.variantName} • SKU: {item.sku}
-                  </Text>
+                      <TactilePressable
+                        onPress={() => void handleRemove(item.sku)}
+                        disabled={cartMutating}
+                        minTapTarget
+                        pressScale={0.88}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Xóa ${item.productName}`}>
+                        <Ionicons name="close-outline" size={20} color={colors.textMuted} />
+                      </TactilePressable>
+                    </View>
 
-                  <View style={styles.itemBottomRow}>
-                    <Text style={[styles.itemPrice, { color: colors.primary }]}>
-                      {formatMoney(item.price, item.currency)}
+                    <Text
+                      style={[styles.itemVariant, { color: colors.textSecondary }]}
+                      numberOfLines={1}>
+                      {item.variantName} • SKU: {item.sku}
                     </Text>
 
-                    {/* 44x44px Stepper Controls */}
-                    <View
-                      style={[
-                        styles.stepper,
-                        { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-                      ]}>
-                      <TactilePressable
-                        onPress={() => updateCartQuantity(item.variantId, -1)}
-                        minTapTarget
-                        pressScale={0.88}
-                        style={styles.stepperBtn}
-                        accessibilityRole="button"
-                        accessibilityLabel="Giảm số lượng">
-                        <Ionicons name="remove" size={18} color={colors.text} />
-                      </TactilePressable>
+                    {/* Live Inventory & Price Warnings */}
+                    <View style={styles.badgesRow}>
+                      {item.outOfStock ? (
+                        <View style={[styles.warnPill, { backgroundColor: colors.errorSoft }]}>
+                          <Text style={[styles.warnPillText, { color: colors.error }]}>
+                            {item.isActive ? 'Hết hàng' : 'Ngừng kinh doanh'}
+                          </Text>
+                        </View>
+                      ) : item.exceedsStock ? (
+                        <View style={[styles.warnPill, { backgroundColor: colors.warningSoft }]}>
+                          <Text style={[styles.warnPillText, { color: colors.warning }]}>
+                            Chỉ còn {item.availableQty} trong kho
+                          </Text>
+                        </View>
+                      ) : (
+                        <Text style={[styles.stockHint, { color: colors.textMuted }]}>
+                          Còn {item.availableQty} {item.unit}
+                        </Text>
+                      )}
 
-                      <Text style={[styles.qtyText, { color: colors.text }]}>
-                        {item.quantity}
-                      </Text>
+                      {item.priceChanged ? (
+                        <View style={[styles.warnPill, { backgroundColor: colors.primarySoft }]}>
+                          <Text style={[styles.warnPillText, { color: colors.primary }]}>
+                            Giá mới (trước: {formatMoney(item.unitPriceSnapshot, item.currency)})
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
 
-                      <TactilePressable
-                        onPress={() => updateCartQuantity(item.variantId, 1)}
-                        minTapTarget
-                        pressScale={0.88}
-                        style={styles.stepperBtn}
-                        accessibilityRole="button"
-                        accessibilityLabel="Tăng số lượng">
-                        <Ionicons name="add" size={18} color={colors.text} />
-                      </TactilePressable>
+                    <View style={styles.itemBottomRow}>
+                      <View style={styles.priceCol}>
+                        <Text style={[styles.itemPrice, { color: colors.primary }]}>
+                          {formatMoney(item.unitPrice, item.currency)}
+                        </Text>
+                        {item.quantity > 1 ? (
+                          <Text style={[styles.lineSub, { color: colors.textSecondary }]}>
+                            Thành tiền: {formatMoney(item.lineSubtotal, item.currency)}
+                          </Text>
+                        ) : null}
+                      </View>
+
+                      {/* 44x44px Stepper Controls */}
+                      <View
+                        style={[
+                          styles.stepper,
+                          { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                        ]}>
+                        <TactilePressable
+                          onPress={() => void handleStep(item.sku, item.quantity - 1)}
+                          disabled={cartMutating}
+                          minTapTarget
+                          pressScale={0.88}
+                          style={styles.stepperBtn}
+                          accessibilityRole="button"
+                          accessibilityLabel="Giảm số lượng">
+                          <Ionicons name="remove" size={18} color={colors.text} />
+                        </TactilePressable>
+
+                        <Text style={[styles.qtyText, { color: colors.text }]}>
+                          {item.quantity}
+                        </Text>
+
+                        <TactilePressable
+                          onPress={() => void handleStep(item.sku, item.quantity + 1)}
+                          disabled={disableIncrement}
+                          minTapTarget
+                          pressScale={0.88}
+                          style={[styles.stepperBtn, disableIncrement && { opacity: 0.35 }]}
+                          accessibilityRole="button"
+                          accessibilityLabel="Tăng số lượng">
+                          <Ionicons name="add" size={18} color={colors.text} />
+                        </TactilePressable>
+                      </View>
                     </View>
                   </View>
                 </View>
-              </View>
-            ))}
+              );
+            })}
           </ScrollView>
 
           {/* Checkout Summary Bar above Bottom Tabs */}
@@ -215,16 +345,19 @@ export default function ShopCartScreen() {
             ]}>
             <View style={styles.summaryPriceCol}>
               <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>
-                Tạm tính ({cartCount} sản phẩm)
+                {cartVatAmount > 0
+                  ? `Tạm tính ${formatMoney(cartSubtotal, cartCurrency)} + VAT ${formatMoney(cartVatAmount, cartCurrency)}`
+                  : `Tổng cộng (${cartCount} sản phẩm)`}
               </Text>
               <Text style={[styles.summaryTotal, { color: colors.primary }]} numberOfLines={1}>
-                {formatMoney(cartSubtotal, primaryCurrency)}
+                {formatMoney(cartGrandTotal, cartCurrency)}
               </Text>
             </View>
             <View style={styles.summaryBtnCol}>
               <AppButton
                 title={isAuthenticated ? 'Đặt hàng' : 'Đăng nhập'}
                 onPress={handleCheckoutPress}
+                disabled={cartMutating || (isAuthenticated && cartHasIssues)}
               />
             </View>
           </View>
@@ -266,6 +399,15 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     fontWeight: '700',
   },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  refreshBtn: {
+    width: 44,
+    height: 44,
+  },
   clearBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -275,6 +417,15 @@ const styles = StyleSheet.create({
   clearText: {
     ...Typography.caption,
     fontWeight: '600',
+  },
+  centerBox: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.md,
+  },
+  centerText: {
+    ...Typography.body,
   },
   scroll: {
     flex: 1,
@@ -290,6 +441,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
     padding: Spacing.lg,
+    gap: Spacing.md,
     maxWidth: 520,
     width: '100%',
     alignSelf: 'center',
@@ -365,6 +517,25 @@ const styles = StyleSheet.create({
   itemVariant: {
     ...Typography.caption,
   },
+  badgesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  warnPill: {
+    borderRadius: Radii.sm,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 2,
+  },
+  warnPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  stockHint: {
+    fontSize: 11,
+    fontWeight: '500',
+  },
   itemBottomRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -372,10 +543,17 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
     marginTop: 4,
   },
+  priceCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
   itemPrice: {
     ...Typography.bodyMedium,
     fontWeight: '800',
-    flexShrink: 1,
+  },
+  lineSub: {
+    fontSize: 11,
   },
   stepper: {
     flexDirection: 'row',

@@ -19,7 +19,9 @@ import { Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useShop } from '@/contexts/shop-context';
 import { useTheme } from '@/hooks/use-theme';
 import { extractApiErrorMessage } from '@/services/api/client';
+import { inventoryApi } from '@/services/api/inventory.api';
 import { productApi } from '@/services/api/product.api';
+import { InventoryAvailability } from '@/types/inventory.types';
 import { Product, ProductVariant } from '@/types/product.types';
 import { formatMoney } from '@/utils/product-format';
 
@@ -31,11 +33,16 @@ export default function ProductDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
 
   const [product, setProduct] = useState<Product | null>(null);
+  const [availabilityMap, setAvailabilityMap] = useState<Record<string, InventoryAvailability>>(
+    {},
+  );
   const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
   const [activeImageUrl, setActiveImageUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [addingToCart, setAddingToCart] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [cartNoticeError, setCartNoticeError] = useState<string | null>(null);
 
   const loadProduct = useCallback(async () => {
     const productId = Number(id);
@@ -48,6 +55,7 @@ export default function ProductDetailScreen() {
     setLoading(true);
     setErrorMsg(null);
     setNotice(null);
+    setCartNoticeError(null);
     try {
       const detail = await productApi.getById(productId);
       setProduct(detail);
@@ -58,6 +66,22 @@ export default function ProductDetailScreen() {
       setActiveImageUrl(
         detail.thumbnailUrl || detail.images?.[0]?.url || defaultVar?.imageUrl || null,
       );
+
+      const skus = (detail.variants ?? []).map((v) => v.sku).filter(Boolean);
+      if (skus.length > 0) {
+        try {
+          const availList = await inventoryApi.checkAvailability(skus);
+          const nextMap: Record<string, InventoryAvailability> = {};
+          for (const entry of availList) {
+            nextMap[entry.sku] = entry;
+          }
+          setAvailabilityMap(nextMap);
+        } catch {
+          setAvailabilityMap({});
+        }
+      } else {
+        setAvailabilityMap({});
+      }
     } catch (error) {
       setErrorMsg(extractApiErrorMessage(error));
     } finally {
@@ -115,15 +139,32 @@ export default function ProductDetailScreen() {
       setActiveImageUrl(variant.imageUrl);
     }
     setNotice(null);
+    setCartNoticeError(null);
   };
 
-  const handleAddToCartPress = () => {
-    if (!product || !selectedVariant) return;
-    const added = addToCart(product, selectedVariant, 1);
-    if (added) {
-      setNotice(
-        `Đã thêm "${product.name} (${selectedVariant.name})" vào giỏ hàng.`,
-      );
+  const selectedAvailability = selectedVariant
+    ? availabilityMap[selectedVariant.sku] ?? null
+    : null;
+  const isSelectedOutOfStock = Boolean(
+    selectedAvailability && !selectedAvailability.inStock,
+  );
+
+  const handleAddToCartPress = async () => {
+    if (!product || !selectedVariant || addingToCart) return;
+    setNotice(null);
+    setCartNoticeError(null);
+    setAddingToCart(true);
+    try {
+      const res = await addToCart(product, selectedVariant, 1);
+      if (res.ok) {
+        setNotice(
+          `Đã thêm "${product.name} (${selectedVariant.name})" vào giỏ hàng.`,
+        );
+      } else {
+        setCartNoticeError(res.error ?? 'Không thể thêm sản phẩm vào giỏ hàng.');
+      }
+    } finally {
+      setAddingToCart(false);
     }
   };
 
@@ -327,6 +368,39 @@ export default function ProductDetailScreen() {
                     SKU: {selectedVariant.sku} • Đơn vị: {selectedVariant.unit} • VAT:{' '}
                     {selectedVariant.vatRate}%
                   </Text>
+                  {selectedAvailability ? (
+                    <View style={styles.stockRow}>
+                      <View
+                        style={[
+                          styles.stockPill,
+                          {
+                            backgroundColor: !selectedAvailability.inStock
+                              ? colors.errorSoft
+                              : selectedAvailability.isLowStock
+                                ? colors.warningSoft
+                                : colors.successSoft,
+                          },
+                        ]}>
+                        <Text
+                          style={[
+                            styles.stockPillText,
+                            {
+                              color: !selectedAvailability.inStock
+                                ? colors.error
+                                : selectedAvailability.isLowStock
+                                  ? colors.warning
+                                  : colors.success,
+                            },
+                          ]}>
+                          {!selectedAvailability.inStock
+                            ? 'Hết hàng'
+                            : selectedAvailability.isLowStock
+                              ? `Sắp hết (còn ${selectedAvailability.availableQty} ${selectedVariant.unit})`
+                              : `Còn ${selectedAvailability.availableQty} ${selectedVariant.unit}`}
+                        </Text>
+                      </View>
+                    </View>
+                  ) : null}
                 </View>
               ) : null}
             </View>
@@ -376,6 +450,11 @@ export default function ProductDetailScreen() {
                           ]}>
                           {formatMoney(variant.price, variant.currency)}
                           {attrSummary ? ` • ${attrSummary}` : ''}
+                          {availabilityMap[variant.sku]
+                            ? availabilityMap[variant.sku].inStock
+                              ? ` • Còn ${availabilityMap[variant.sku].availableQty}`
+                              : ' • Hết hàng'
+                            : ''}
                         </Text>
                       </TactilePressable>
                     );
@@ -432,6 +511,8 @@ export default function ProductDetailScreen() {
               </View>
             ) : null}
 
+            {cartNoticeError ? <StatusBanner tone="error" message={cartNoticeError} /> : null}
+
             {notice ? (
               <View style={styles.noticeWrap}>
                 <StatusBanner tone="success" message={notice} />
@@ -468,9 +549,10 @@ export default function ProductDetailScreen() {
             </View>
             <View style={styles.bottomBtnWrap}>
               <AppButton
-                title="Thêm vào giỏ hàng"
-                onPress={handleAddToCartPress}
-                disabled={!selectedVariant}
+                title={isSelectedOutOfStock ? 'Hết hàng' : 'Thêm vào giỏ hàng'}
+                onPress={() => void handleAddToCartPress()}
+                loading={addingToCart}
+                disabled={!selectedVariant || isSelectedOutOfStock}
               />
             </View>
           </View>
@@ -642,6 +724,20 @@ const styles = StyleSheet.create({
   },
   skuText: {
     ...Typography.caption,
+  },
+  stockRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  stockPill: {
+    borderRadius: Radii.full,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 3,
+  },
+  stockPillText: {
+    ...Typography.caption,
+    fontWeight: '700',
   },
   sectionTitle: {
     ...Typography.h3,

@@ -1,22 +1,22 @@
 import * as SecureStore from 'expo-secure-store';
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Platform } from 'react-native';
 
+import { useAuth } from '@/contexts/auth-context';
+import { cartApi } from '@/services/api/cart.api';
+import { extractApiErrorMessage } from '@/services/api/client';
+import { guestStorage } from '@/services/storage/guest-storage';
+import { CartItem, CartSummary } from '@/types/cart.types';
 import { Product, ProductVariant } from '@/types/product.types';
-import { getDefaultVariant, getProductThumbnail } from '@/utils/product-format';
-
-export interface CartItem {
-  productId: number;
-  variantId: number;
-  productName: string;
-  variantName: string;
-  sku: string;
-  price: number;
-  compareAtPrice?: number | null;
-  currency: string;
-  imageUrl?: string | null;
-  quantity: number;
-}
+import { getDefaultVariant } from '@/utils/product-format';
 
 export interface ShopNotification {
   id: string;
@@ -26,26 +26,55 @@ export interface ShopNotification {
   read: boolean;
 }
 
+export interface CartActionResult {
+  ok: boolean;
+  error?: string;
+}
+
 interface ShopContextValue {
+  cart: CartSummary;
   cartItems: CartItem[];
   favoriteIds: number[];
   notifications: ShopNotification[];
   cartCount: number;
   cartSubtotal: number;
+  cartVatAmount: number;
+  cartGrandTotal: number;
+  cartCurrency: string;
+  cartHasIssues: boolean;
+  cartLoading: boolean;
+  cartMutating: boolean;
+  cartError: string | null;
   unreadNotificationsCount: number;
-  addToCart: (product: Product, variant?: ProductVariant | null, quantity?: number) => boolean;
-  updateCartQuantity: (variantId: number, delta: number) => void;
-  removeFromCart: (variantId: number) => void;
-  clearCart: () => void;
+  refreshCart: () => Promise<void>;
+  addToCart: (
+    product: Product,
+    variant?: ProductVariant | null,
+    quantity?: number,
+  ) => Promise<CartActionResult>;
+  updateCartQuantity: (sku: string, nextQuantity: number) => Promise<CartActionResult>;
+  removeFromCart: (sku: string) => Promise<CartActionResult>;
+  clearCart: () => Promise<CartActionResult>;
   toggleFavorite: (productId: number) => void;
   isFavorite: (productId: number) => boolean;
   markAllNotificationsRead: () => void;
 }
 
 const STORAGE_KEYS = {
-  CART: 'eshop_mobile_cart_v1',
   FAVORITES: 'eshop_mobile_favorites_v1',
 } as const;
+
+const EMPTY_CART: CartSummary = {
+  ownerType: 'guest',
+  ownerId: '',
+  items: [],
+  totalCount: 0,
+  subtotal: 0,
+  vatAmount: 0,
+  grandTotal: 0,
+  currency: 'vnd',
+  hasIssues: false,
+};
 
 const DEFAULT_NOTIFICATIONS: ShopNotification[] = [
   {
@@ -57,8 +86,8 @@ const DEFAULT_NOTIFICATIONS: ShopNotification[] = [
   },
   {
     id: 'free-ship',
-    title: 'Trải nghiệm mua sắm mới',
-    message: 'Giao diện di động đã được tối ưu thao tác một tay và tìm kiếm nhanh.',
+    title: 'Giỏ hàng đồng bộ & Tồn kho thực tế',
+    message: 'Giỏ hàng đã kết nối trực tiếp hệ thống tồn kho và tự đồng bộ khi đăng nhập.',
     timeLabel: 'Hôm nay',
     read: false,
   },
@@ -92,32 +121,23 @@ async function writePersistedValue(key: string, value: string): Promise<void> {
 const ShopContext = createContext<ShopContextValue | null>(null);
 
 export function ShopProvider({ children }: { children: React.ReactNode }) {
-  const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const { isHydrating, isAuthenticated } = useAuth();
+
+  const [cart, setCart] = useState<CartSummary>(EMPTY_CART);
+  const [cartLoading, setCartLoading] = useState(true);
+  const [cartMutating, setCartMutating] = useState(false);
+  const [cartError, setCartError] = useState<string | null>(null);
+  const prevAuthRef = useRef<boolean | null>(null);
+
   const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
   const [notifications, setNotifications] = useState<ShopNotification[]>(DEFAULT_NOTIFICATIONS);
-  const [hydrated, setHydrated] = useState(false);
+  const [favoritesHydrated, setFavoritesHydrated] = useState(false);
 
   useEffect(() => {
     let active = true;
-
-    async function hydrate() {
-      const [rawCart, rawFavorites] = await Promise.all([
-        readPersistedValue(STORAGE_KEYS.CART),
-        readPersistedValue(STORAGE_KEYS.FAVORITES),
-      ]);
+    async function hydrateFavorites() {
+      const rawFavorites = await readPersistedValue(STORAGE_KEYS.FAVORITES);
       if (!active) return;
-
-      if (rawCart) {
-        try {
-          const parsed = JSON.parse(rawCart);
-          if (Array.isArray(parsed)) {
-            setCartItems(parsed);
-          }
-        } catch {
-          // ignore malformed cached data
-        }
-      }
-
       if (rawFavorites) {
         try {
           const parsed = JSON.parse(rawFavorites);
@@ -128,80 +148,148 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
           // ignore malformed cached data
         }
       }
-
-      setHydrated(true);
+      setFavoritesHydrated(true);
     }
-
-    void hydrate();
+    void hydrateFavorites();
     return () => {
       active = false;
     };
   }, []);
 
   useEffect(() => {
-    if (!hydrated) return;
-    void writePersistedValue(STORAGE_KEYS.CART, JSON.stringify(cartItems));
-  }, [cartItems, hydrated]);
-
-  useEffect(() => {
-    if (!hydrated) return;
+    if (!favoritesHydrated) return;
     void writePersistedValue(STORAGE_KEYS.FAVORITES, JSON.stringify(favoriteIds));
-  }, [favoriteIds, hydrated]);
+  }, [favoriteIds, favoritesHydrated]);
+
+  const refreshCart = useCallback(async () => {
+    setCartLoading(true);
+    setCartError(null);
+    try {
+      const summary = await cartApi.getCart();
+      setCart(summary);
+    } catch (error) {
+      setCartError(extractApiErrorMessage(error));
+    } finally {
+      setCartLoading(false);
+    }
+  }, []);
+
+  // Sync cart on auth hydration & auto-merge guest cart when user signs in
+  useEffect(() => {
+    if (isHydrating) return;
+
+    let active = true;
+    const justLoggedIn = prevAuthRef.current === false && isAuthenticated === true;
+    prevAuthRef.current = isAuthenticated;
+
+    async function syncCartForAuthState() {
+      setCartLoading(true);
+      setCartError(null);
+      try {
+        if (justLoggedIn) {
+          const guestId = await guestStorage.getGuestId();
+          if (guestId) {
+            const merged = await cartApi.mergeCart(guestId);
+            if (active) setCart(merged);
+            return;
+          }
+        }
+        const summary = await cartApi.getCart();
+        if (active) setCart(summary);
+      } catch (error) {
+        if (active) setCartError(extractApiErrorMessage(error));
+      } finally {
+        if (active) setCartLoading(false);
+      }
+    }
+
+    void syncCartForAuthState();
+    return () => {
+      active = false;
+    };
+  }, [isHydrating, isAuthenticated]);
 
   const addToCart = useCallback(
-    (product: Product, explicitVariant?: ProductVariant | null, quantity = 1): boolean => {
+    async (
+      product: Product,
+      explicitVariant?: ProductVariant | null,
+      quantity = 1,
+    ): Promise<CartActionResult> => {
       const variant = explicitVariant ?? getDefaultVariant(product.variants ?? []);
-      if (!variant) return false;
+      if (!variant?.sku) {
+        return { ok: false, error: 'Sản phẩm chưa có phiên bản SKU khả dụng.' };
+      }
 
       const safeQty = Math.max(1, quantity);
-      const imageUrl = getProductThumbnail(product, variant);
-
-      setCartItems((prev) => {
-        const existingIndex = prev.findIndex((item) => item.variantId === variant.id);
-        if (existingIndex >= 0) {
-          return prev.map((item, idx) =>
-            idx === existingIndex ? { ...item, quantity: item.quantity + safeQty } : item,
-          );
-        }
-        return [
-          ...prev,
-          {
-            productId: product.id,
-            variantId: variant.id,
-            productName: product.name,
-            variantName: variant.name,
-            sku: variant.sku,
-            price: variant.price,
-            compareAtPrice: variant.compareAtPrice ?? null,
-            currency: variant.currency || 'vnd',
-            imageUrl,
-            quantity: safeQty,
-          },
-        ];
-      });
-      return true;
+      setCartMutating(true);
+      setCartError(null);
+      try {
+        const updated = await cartApi.addItem(variant.sku, safeQty);
+        setCart(updated);
+        return { ok: true };
+      } catch (error) {
+        const msg = extractApiErrorMessage(error);
+        setCartError(msg);
+        return { ok: false, error: msg };
+      } finally {
+        setCartMutating(false);
+      }
     },
     [],
   );
 
-  const updateCartQuantity = useCallback((variantId: number, delta: number) => {
-    setCartItems((prev) =>
-      prev
-        .map((item) =>
-          item.variantId === variantId
-            ? { ...item, quantity: item.quantity + delta }
-            : item,
-        )
-        .filter((item) => item.quantity > 0),
-    );
+  const updateCartQuantity = useCallback(
+    async (sku: string, nextQuantity: number): Promise<CartActionResult> => {
+      setCartMutating(true);
+      setCartError(null);
+      try {
+        const updated =
+          nextQuantity <= 0
+            ? await cartApi.removeItem(sku)
+            : await cartApi.updateItem(sku, nextQuantity);
+        setCart(updated);
+        return { ok: true };
+      } catch (error) {
+        const msg = extractApiErrorMessage(error);
+        setCartError(msg);
+        return { ok: false, error: msg };
+      } finally {
+        setCartMutating(false);
+      }
+    },
+    [],
+  );
+
+  const removeFromCart = useCallback(async (sku: string): Promise<CartActionResult> => {
+    setCartMutating(true);
+    setCartError(null);
+    try {
+      const updated = await cartApi.removeItem(sku);
+      setCart(updated);
+      return { ok: true };
+    } catch (error) {
+      const msg = extractApiErrorMessage(error);
+      setCartError(msg);
+      return { ok: false, error: msg };
+    } finally {
+      setCartMutating(false);
+    }
   }, []);
 
-  const removeFromCart = useCallback((variantId: number) => {
-    setCartItems((prev) => prev.filter((item) => item.variantId !== variantId));
-  }, []);
-
-  const clearCart = useCallback(() => {
-    setCartItems([]);
+  const clearCart = useCallback(async (): Promise<CartActionResult> => {
+    setCartMutating(true);
+    setCartError(null);
+    try {
+      const updated = await cartApi.clearCart();
+      setCart(updated);
+      return { ok: true };
+    } catch (error) {
+      const msg = extractApiErrorMessage(error);
+      setCartError(msg);
+      return { ok: false, error: msg };
+    } finally {
+      setCartMutating(false);
+    }
   }, []);
 
   const toggleFavorite = useCallback((productId: number) => {
@@ -219,16 +307,6 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   }, []);
 
-  const cartCount = useMemo(
-    () => cartItems.reduce((sum, item) => sum + item.quantity, 0),
-    [cartItems],
-  );
-
-  const cartSubtotal = useMemo(
-    () => cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0),
-    [cartItems],
-  );
-
   const unreadNotificationsCount = useMemo(
     () => notifications.filter((n) => !n.read).length,
     [notifications],
@@ -236,12 +314,21 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<ShopContextValue>(
     () => ({
-      cartItems,
+      cart,
+      cartItems: cart.items,
       favoriteIds,
       notifications,
-      cartCount,
-      cartSubtotal,
+      cartCount: cart.totalCount,
+      cartSubtotal: cart.subtotal,
+      cartVatAmount: cart.vatAmount,
+      cartGrandTotal: cart.grandTotal,
+      cartCurrency: cart.currency || cart.items[0]?.currency || 'vnd',
+      cartHasIssues: cart.hasIssues,
+      cartLoading,
+      cartMutating,
+      cartError,
       unreadNotificationsCount,
+      refreshCart,
       addToCart,
       updateCartQuantity,
       removeFromCart,
@@ -251,12 +338,14 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       markAllNotificationsRead,
     }),
     [
-      cartItems,
+      cart,
       favoriteIds,
       notifications,
-      cartCount,
-      cartSubtotal,
+      cartLoading,
+      cartMutating,
+      cartError,
       unreadNotificationsCount,
+      refreshCart,
       addToCart,
       updateCartQuantity,
       removeFromCart,

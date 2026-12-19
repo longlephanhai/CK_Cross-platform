@@ -416,9 +416,11 @@ export default function ShopSearchScreen() {
                 <ProductCard
                   product={product}
                   onPress={() => router.push(`/(shop)/product/${product.id}`)}
-                  onAddedToCart={(p) =>
-                    setToastMsg(`Đã thêm "${p.name}" vào giỏ hàng`)
-                  }
+                  onAddedToCart={(p) => {
+                    setErrorMsg(null);
+                    setToastMsg(`Đã thêm "${p.name}" vào giỏ hàng`);
+                  }}
+                  onAddToCartError={(msg) => setErrorMsg(msg)}
                 />
               </View>
             ))}

@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   GestureResponderEvent,
   Image,
   Platform,
@@ -27,6 +28,7 @@ interface ProductCardProps {
   product: Product;
   onPress: () => void;
   onAddedToCart?: (product: Product) => void;
+  onAddToCartError?: (message: string, product: Product) => void;
   style?: StyleProp<ViewStyle>;
   compact?: boolean;
 }
@@ -35,11 +37,13 @@ export function ProductCard({
   product,
   onPress,
   onAddedToCart,
+  onAddToCartError,
   style,
   compact = false,
 }: ProductCardProps) {
   const { colors } = useTheme();
   const { addToCart, isFavorite, toggleFavorite } = useShop();
+  const [adding, setAdding] = useState(false);
 
   const variant = getDefaultVariant(product.variants ?? []);
   const thumb = getProductThumbnail(product, variant);
@@ -52,15 +56,23 @@ export function ProductCard({
     toggleFavorite(product.id);
   };
 
-  const handleQuickAdd = (e?: GestureResponderEvent) => {
+  const handleQuickAdd = async (e?: GestureResponderEvent) => {
     e?.stopPropagation?.();
+    if (adding) return;
     if (!variant) {
       onPress();
       return;
     }
-    const added = addToCart(product, variant, 1);
-    if (added) {
-      onAddedToCart?.(product);
+    setAdding(true);
+    try {
+      const result = await addToCart(product, variant, 1);
+      if (result.ok) {
+        onAddedToCart?.(product);
+      } else if (result.error) {
+        onAddToCartError?.(result.error, product);
+      }
+    } finally {
+      setAdding(false);
     }
   };
 
@@ -164,7 +176,8 @@ export function ProductCard({
 
           {/* 44x44px Quick Add-to-Cart Tap Target */}
           <TactilePressable
-            onPress={handleQuickAdd}
+            onPress={(e) => void handleQuickAdd(e)}
+            disabled={adding}
             minTapTarget
             pressScale={0.9}
             style={[
@@ -172,11 +185,16 @@ export function ProductCard({
               {
                 backgroundColor: colors.primarySoft,
                 borderColor: colors.primary,
+                opacity: adding ? 0.7 : 1,
               },
             ]}
             accessibilityRole="button"
             accessibilityLabel={`Thêm ${product.name} vào giỏ hàng`}>
-            <Ionicons name="bag-add-outline" size={19} color={colors.primary} />
+            {adding ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <Ionicons name="bag-add-outline" size={19} color={colors.primary} />
+            )}
           </TactilePressable>
         </View>
       </View>
