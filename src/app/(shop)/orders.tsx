@@ -23,7 +23,9 @@ import { Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useAuth } from '@/contexts/auth-context';
 import { useTheme } from '@/hooks/use-theme';
 import { extractApiErrorMessage } from '@/services/api/client';
+import { invoiceApi } from '@/services/api/invoice.api';
 import { orderApi } from '@/services/api/order.api';
+import { Invoice } from '@/types/invoice.types';
 import { Order, OrderStatus } from '@/types/order.types';
 import {
   formatOrderDate,
@@ -58,8 +60,37 @@ export default function ShopOrdersScreen() {
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [orderInvoice, setOrderInvoice] = useState<Invoice | null>(null);
+  const [loadingInvoice, setLoadingInvoice] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
+
+  const loadOrderInvoice = useCallback(async (order: Order | null) => {
+    if (!order) {
+      setOrderInvoice(null);
+      return;
+    }
+    if (
+      order.status !== 'CONFIRMED' &&
+      order.status !== 'PROCESSING' &&
+      order.status !== 'SHIPPED' &&
+      order.status !== 'DELIVERED'
+    ) {
+      setOrderInvoice(null);
+      return;
+    }
+    setLoadingInvoice(true);
+    try {
+      const inv = await invoiceApi.getByOrderId(order.id);
+      setOrderInvoice(inv);
+    } finally {
+      setLoadingInvoice(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadOrderInvoice(selectedOrder);
+  }, [selectedOrder, loadOrderInvoice]);
 
   const loadOrders = useCallback(async () => {
     if (!isAuthenticated) {
@@ -452,6 +483,16 @@ export default function ShopOrdersScreen() {
                     title="Thanh toán ngay qua Stripe"
                     onPress={() => void openExternalCheckoutUrl(selectedOrder.checkoutUrl || '')}
                   />
+                ) : null}
+
+                {orderInvoice?.fileUrl ? (
+                  <AppButton
+                    title="Xem / Tải hóa đơn PDF"
+                    variant="outline"
+                    onPress={() => void openExternalCheckoutUrl(orderInvoice.fileUrl || '')}
+                  />
+                ) : loadingInvoice ? (
+                  <ActivityIndicator size="small" color={colors.primary} />
                 ) : null}
 
                 {selectedOrder.status === 'PENDING_PAYMENT' ||

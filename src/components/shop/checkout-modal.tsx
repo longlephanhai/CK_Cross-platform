@@ -15,14 +15,17 @@ import {
   View,
 } from 'react-native';
 
+import { VnAddressFields } from '@/components/shop/vn-address-fields';
 import { AppButton } from '@/components/ui/app-button';
 import { AppInput } from '@/components/ui/app-input';
 import { StatusBanner } from '@/components/ui/status-banner';
 import { getDefaultApiBaseUrl } from '@/config/env';
 import { Radii, Shadows, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { addressApi } from '@/services/api/address.api';
 import { extractApiErrorMessage } from '@/services/api/client';
 import { orderApi } from '@/services/api/order.api';
+import { UserAddress } from '@/types/address.types';
 import { CheckoutItemInput, Order, PaymentProvider, ShippingAddress } from '@/types/order.types';
 import { createIdempotencyKey } from '@/utils/order-format';
 import { formatMoney } from '@/utils/product-format';
@@ -133,6 +136,9 @@ export function CheckoutModal({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
+  const [savedAddresses, setSavedAddresses] = useState<UserAddress[]>([]);
+  const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
+  const [saveNewAddress, setSaveNewAddress] = useState(true);
 
   const idempotencyKeyRef = useRef<string>(createIdempotencyKey());
   const submittingRef = useRef(false);
@@ -146,6 +152,25 @@ export function CheckoutModal({
     setRecipientName((prev) => prev || defaultName);
 
     let active = true;
+    void addressApi
+      .getList()
+      .then((list) => {
+        if (!active) return;
+        setSavedAddresses(list);
+        if (list.length > 0) {
+          const def = list.find((a) => a.isDefault) ?? list[0];
+          setSelectedAddressId(def.id);
+        } else {
+          setSelectedAddressId(null);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setSavedAddresses([]);
+          setSelectedAddressId(null);
+        }
+      });
+
     void readSavedAddress().then((saved) => {
       if (!active || !saved) return;
       if (saved.recipientName) setRecipientName((prev) => prev || saved.recipientName || '');
@@ -164,25 +189,30 @@ export function CheckoutModal({
   const handleSubmit = async () => {
     if (submittingRef.current) return;
 
-    const address: ShippingAddress = {
-      recipientName: recipientName.trim(),
-      phone: phone.trim(),
-      province: province.trim(),
-      district: district.trim(),
-      ward: ward.trim(),
-      streetAddress: streetAddress.trim(),
-    };
+    const usingSavedAddress = Boolean(selectedAddressId);
+    let address: ShippingAddress | undefined;
 
-    if (
-      !address.recipientName ||
-      !address.phone ||
-      !address.province ||
-      !address.district ||
-      !address.ward ||
-      !address.streetAddress
-    ) {
-      setErrorMsg('Vui lòng điền đầy đủ thông tin địa chỉ nhận hàng.');
-      return;
+    if (!usingSavedAddress) {
+      address = {
+        recipientName: recipientName.trim(),
+        phone: phone.trim(),
+        province: province.trim(),
+        district: district.trim(),
+        ward: ward.trim(),
+        streetAddress: streetAddress.trim(),
+      };
+
+      if (
+        !address.recipientName ||
+        !address.phone ||
+        !address.province ||
+        !address.district ||
+        !address.ward ||
+        !address.streetAddress
+      ) {
+        setErrorMsg('Vui lòng điền đầy đủ thông tin địa chỉ nhận hàng.');
+        return;
+      }
     }
 
     submittingRef.current = true;
@@ -208,7 +238,9 @@ export function CheckoutModal({
 
       const order = await orderApi.checkout(
         {
-          shippingAddress: address,
+          ...(usingSavedAddress && selectedAddressId
+            ? { addressId: selectedAddressId }
+            : { shippingAddress: address }),
           paymentMethod,
           ...redirectUrls,
           ...(directItems?.length ? { items: directItems } : {}),
@@ -218,7 +250,12 @@ export function CheckoutModal({
         idempotencyKeyRef.current,
       );
 
-      await writeSavedAddress(address);
+      if (address) {
+        await writeSavedAddress(address);
+        if (saveNewAddress) {
+          await addressApi.create({ ...address, isDefault: savedAddresses.length === 0 }).catch(() => undefined);
+        }
+      }
       setCreatedOrder(order);
       await onCompleted(order);
 
@@ -389,54 +426,118 @@ export function CheckoutModal({
                   Địa chỉ giao hàng
                 </Text>
 
-                <AppInput
-                  label="Người nhận *"
-                  value={recipientName}
-                  onChangeText={setRecipientName}
-                  placeholder="Nhập họ tên người nhận"
-                  autoCapitalize="words"
-                />
-                <AppInput
-                  label="Số điện thoại *"
-                  value={phone}
-                  onChangeText={setPhone}
-                  placeholder="Nhập số điện thoại liên hệ"
-                  keyboardType="phone-pad"
-                />
+                {savedAddresses.length > 0 ? (
+                  <View style={styles.methodGrid}>
+                    {savedAddresses.map((addr) => {
+                      const active = selectedAddressId === addr.id;
+                      return (
+                        <Pressable
+                          key={addr.id}
+                          onPress={() => setSelectedAddressId(addr.id)}
+                          style={[
+                            styles.methodCard,
+                            {
+                              backgroundColor: active
+                                ? colors.primarySoft
+                                : colors.surfaceElevated,
+                              borderColor: active ? colors.primary : colors.border,
+                            },
+                          ]}>
+                          <Ionicons
+                            name={active ? 'radio-button-on' : 'radio-button-off'}
+                            size={18}
+                            color={active ? colors.primary : colors.textMuted}
+                          />
+                          <View style={styles.methodTextWrap}>
+                            <Text style={[styles.methodTitle, { color: colors.text }]}>
+                              {addr.recipientName} · {addr.phone}
+                              {addr.isDefault ? ' (Mặc định)' : ''}
+                            </Text>
+                            <Text style={[styles.methodSub, { color: colors.textSecondary }]}>
+                              {addr.streetAddress}, {addr.ward}, {addr.district}, {addr.province}
+                            </Text>
+                          </View>
+                        </Pressable>
+                      );
+                    })}
+
+                    <Pressable
+                      onPress={() => setSelectedAddressId(null)}
+                      style={[
+                        styles.methodCard,
+                        {
+                          backgroundColor:
+                            selectedAddressId === null
+                              ? colors.primarySoft
+                              : colors.surfaceElevated,
+                          borderColor:
+                            selectedAddressId === null ? colors.primary : colors.border,
+                        },
+                      ]}>
+                      <Ionicons
+                        name={selectedAddressId === null ? 'radio-button-on' : 'radio-button-off'}
+                        size={18}
+                        color={selectedAddressId === null ? colors.primary : colors.textMuted}
+                      />
+                      <Text style={[styles.methodTitle, { color: colors.text }]}>
+                        Nhập địa chỉ giao hàng mới
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+
+                {selectedAddressId === null ? (
+                  <>
+                    <AppInput
+                      label="Người nhận *"
+                      value={recipientName}
+                      onChangeText={setRecipientName}
+                      placeholder="Nhập họ tên người nhận"
+                      autoCapitalize="words"
+                    />
+                    <AppInput
+                      label="Số điện thoại *"
+                      value={phone}
+                      onChangeText={setPhone}
+                      placeholder="Nhập số điện thoại liên hệ"
+                      keyboardType="phone-pad"
+                    />
+                    <VnAddressFields
+                      province={province}
+                      district={district}
+                      ward={ward}
+                      onChangeProvince={setProvince}
+                      onChangeDistrict={setDistrict}
+                      onChangeWard={setWard}
+                    />
+                    <AppInput
+                      label="Địa chỉ chi tiết *"
+                      value={streetAddress}
+                      onChangeText={setStreetAddress}
+                      placeholder="Nhập số nhà, tên đường"
+                      autoCapitalize="sentences"
+                    />
+                    <Pressable
+                      onPress={() => setSaveNewAddress((v) => !v)}
+                      style={styles.saveAddrRow}>
+                      <Ionicons
+                        name={saveNewAddress ? 'checkbox' : 'square-outline'}
+                        size={18}
+                        color={saveNewAddress ? colors.primary : colors.textMuted}
+                      />
+                      <Text style={[styles.methodSub, { color: colors.text }]}>
+                        Lưu vào Sổ địa chỉ giao hàng
+                      </Text>
+                    </Pressable>
+                  </>
+                ) : null}
+
                 <AppInput
                   label="Email nhận hóa đơn"
                   value={clientEmail}
                   onChangeText={setClientEmail}
                   placeholder="Nhập email nhận hóa đơn (tùy chọn)"
                   keyboardType="email-address"
-                />
-                <AppInput
-                  label="Tỉnh / Thành phố *"
-                  value={province}
-                  onChangeText={setProvince}
-                  placeholder="Nhập tỉnh hoặc thành phố"
-                  autoCapitalize="words"
-                />
-                <AppInput
-                  label="Quận / Huyện *"
-                  value={district}
-                  onChangeText={setDistrict}
-                  placeholder="Nhập quận hoặc huyện"
-                  autoCapitalize="words"
-                />
-                <AppInput
-                  label="Phường / Xã *"
-                  value={ward}
-                  onChangeText={setWard}
-                  placeholder="Nhập phường hoặc xã"
-                  autoCapitalize="words"
-                />
-                <AppInput
-                  label="Địa chỉ chi tiết *"
-                  value={streetAddress}
-                  onChangeText={setStreetAddress}
-                  placeholder="Nhập số nhà, tên đường"
-                  autoCapitalize="sentences"
                 />
                 <AppInput
                   label="Ghi chú đơn hàng"
@@ -567,6 +668,12 @@ const styles = StyleSheet.create({
   },
   methodSub: {
     fontSize: 12,
+  },
+  saveAddrRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    paddingVertical: 2,
   },
   summaryCard: {
     borderWidth: 1,

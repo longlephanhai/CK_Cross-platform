@@ -49,7 +49,7 @@ const MODULES: QuickModuleCard[] = [
     description: 'Tạo hóa đơn điện tử và gửi email đính kèm PDF cho khách.',
     icon: 'receipt-outline',
     href: '/admin/invoices',
-    status: 'Sắp triển khai',
+    status: 'Sẵn sàng',
   },
   {
     title: 'Tài khoản quản trị',

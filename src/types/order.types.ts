@@ -80,7 +80,8 @@ export interface CheckoutItemInput {
 }
 
 export interface CheckoutOrderRequest {
-  shippingAddress: ShippingAddress;
+  shippingAddress?: ShippingAddress;
+  addressId?: string;
   paymentMethod?: PaymentProvider;
   items?: CheckoutItemInput[];
   clientEmail?: string;

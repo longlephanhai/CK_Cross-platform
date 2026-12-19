@@ -3,6 +3,15 @@ import { Platform } from 'react-native';
 
 const BFF_PORT = 3300;
 const BFF_PREFIX = '/api/v1';
+const DEFAULT_VN_PROVINCES_API_URL = 'https://provinces.open-api.vn/api/v1';
+
+/**
+ * Resolves the Vietnam Administrative Divisions API base URL.
+ */
+export function getVnProvincesBaseUrl(): string {
+  const envUrl = process.env.EXPO_PUBLIC_VN_PROVINCES_API_URL?.trim();
+  return (envUrl || DEFAULT_VN_PROVINCES_API_URL).replace(/\/+$/, '');
+}
 
 /**
  * Resolves the default BFF base URL for Expo Go (physical device via LAN hostUri),

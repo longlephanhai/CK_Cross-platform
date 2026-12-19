@@ -155,6 +155,11 @@ export function ShopMenuDrawer({
                   onPress={() => navigateTo('/(shop)/orders')}
                 />
                 <DrawerItem
+                  icon="location-outline"
+                  label="Sổ địa chỉ giao hàng"
+                  onPress={() => navigateTo('/(shop)/addresses' as Href)}
+                />
+                <DrawerItem
                   icon="person-circle-outline"
                   label="Hồ sơ tài khoản"
                   onPress={() => navigateTo('/(shop)/profile')}

@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { Href, useRouter } from 'expo-router';
 import React from 'react';
 import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -202,8 +202,10 @@ export default function ShopProfileScreen() {
 
               <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
-              <View style={styles.shortcutRow}>
-                <Ionicons name="location-outline" size={20} color={colors.textSecondary} />
+              <TactilePressable
+                onPress={() => router.push('/(shop)/addresses' as Href)}
+                style={styles.shortcutRow}>
+                <Ionicons name="location-outline" size={20} color={colors.primary} />
                 <View style={styles.infoTextWrap}>
                   <Text style={[styles.infoTitle, { color: colors.text }]}>
                     Sổ địa chỉ giao hàng
@@ -212,7 +214,8 @@ export default function ShopProfileScreen() {
                     Quản lý địa chỉ nhận hàng khi đặt đơn.
                   </Text>
                 </View>
-              </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+              </TactilePressable>
             </View>
 
             {isStaffOrAdmin ? (
