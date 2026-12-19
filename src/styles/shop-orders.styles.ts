@@ -1,0 +1,102 @@
+import { StyleSheet } from 'react-native';
+import { Radii, Spacing, Typography } from '@/constants/theme';
+
+export const shopOrdersStyles = StyleSheet.create({
+  safeArea: { flex: 1, width: '100%' },
+  header: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm + 2,
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 56,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  backBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: { ...Typography.h2 },
+  searchBarWrap: {
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.xs,
+    borderBottomWidth: 1,
+  },
+  searchInputBox: {
+    height: 40,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    paddingHorizontal: Spacing.sm + 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    maxWidth: 680,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 13,
+  },
+  filterBar: {
+    flexGrow: 0,
+    borderBottomWidth: 1,
+  },
+  filterContent: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    gap: Spacing.xs,
+  },
+  filterChip: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderRadius: Radii.full,
+    borderWidth: 1,
+  },
+  filterChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  scroll: { flex: 1 },
+  scrollContent: {
+    padding: Spacing.md,
+    gap: Spacing.md,
+    maxWidth: 680,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  loadingBox: { paddingVertical: Spacing['2xl'] },
+  centerBox: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.xl,
+    gap: Spacing.md,
+  },
+  loginBtnWrap: { width: 180 },
+  emptyCard: {
+    borderWidth: 1,
+    borderRadius: Radii.xl,
+    padding: Spacing.xl,
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  emptyTitle: { fontSize: 17, fontWeight: '700', textAlign: 'center' },
+  emptyDesc: { fontSize: 13, textAlign: 'center', lineHeight: 20 },
+  paginationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.md,
+    marginTop: Spacing.sm,
+  },
+  pageText: { fontSize: 13, fontWeight: '600' },
+});

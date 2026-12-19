@@ -2,31 +2,28 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
 
+import { AdminOrderDetailModal } from '@/components/admin/orders/admin-order-detail-modal';
 import { AppButton } from '@/components/ui/app-button';
-import { AppInput } from '@/components/ui/app-input';
 import { StatusBanner } from '@/components/ui/status-banner';
-import { Layout, Radii, Shadows, Spacing } from '@/constants/theme';
+import { Layout, Shadows } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { extractApiErrorMessage } from '@/services/api/client';
 import { orderApi } from '@/services/api/order.api';
 import { paymentApi } from '@/services/api/payment.api';
+import { adminOrdersStyles as styles } from '@/styles/admin-orders.styles';
 import { Order, OrderStatus, PaymentTransaction } from '@/types/order.types';
 import {
   formatOrderDate,
-  ORDER_NEXT_TRANSITIONS,
   ORDER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
-  PAYMENT_STATUS_LABELS,
 } from '@/utils/order-format';
 import { formatMoney } from '@/utils/product-format';
 
@@ -65,8 +62,6 @@ export default function AdminOrdersScreen() {
   const [payments, setPayments] = useState<PaymentTransaction[]>([]);
   const [loadingPayments, setLoadingPayments] = useState(false);
   const [mutating, setMutating] = useState(false);
-  const [shippingCarrier, setShippingCarrier] = useState('GHN');
-  const [trackingCode, setTrackingCode] = useState('');
 
   useEffect(() => {
     const trimmed = search.trim();
@@ -103,13 +98,10 @@ export default function AdminOrdersScreen() {
 
   const openOrderDetail = async (order: Order) => {
     setSelectedOrder(order);
-    setShippingCarrier(order.shippingCarrier || 'GHN');
-    setTrackingCode(order.trackingCode || '');
     setPayments([]);
     setLoadingPayments(true);
     try {
-      const list = await paymentApi.getByOrderId(order.id);
-      setPayments(list);
+      setPayments(await paymentApi.getByOrderId(order.id));
     } catch {
       setPayments([]);
     } finally {
@@ -117,28 +109,21 @@ export default function AdminOrdersScreen() {
     }
   };
 
-  const handleUpdateStatus = async (nextStatus: OrderStatus) => {
+  const handleUpdateStatus = async (
+    nextStatus: OrderStatus,
+    shippingInfo?: { shippingCarrier?: string; trackingCode?: string },
+  ) => {
     if (!selectedOrder) return;
     setMutating(true);
     setFeedback(null);
     try {
-      const updated = await orderApi.updateStatus(
-        selectedOrder.id,
-        nextStatus,
-        nextStatus === 'SHIPPED'
-          ? {
-              shippingCarrier: shippingCarrier.trim() || undefined,
-              trackingCode: trackingCode.trim() || undefined,
-            }
-          : undefined,
-      );
+      const updated = await orderApi.updateStatus(selectedOrder.id, nextStatus, shippingInfo);
       setSelectedOrder(updated);
       setFeedback({
         tone: 'success',
         text: `Đã chuyển đơn ${updated.orderNumber} sang "${ORDER_STATUS_LABELS[updated.status]}".`,
       });
-      const updatedPayments = await paymentApi.getByOrderId(updated.id).catch(() => []);
-      setPayments(updatedPayments);
+      setPayments(await paymentApi.getByOrderId(updated.id).catch(() => []));
       await loadOrders();
     } catch (error) {
       setFeedback({ tone: 'error', text: extractApiErrorMessage(error) });
@@ -318,401 +303,15 @@ export default function AdminOrdersScreen() {
         </View>
       )}
 
-      {/* Order Detail & Management Modal */}
-      <Modal
-        visible={Boolean(selectedOrder)}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setSelectedOrder(null)}>
-        <View style={styles.modalBackdrop}>
-          <View
-            style={[
-              styles.modalCard,
-              Shadows.md,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}>
-            <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
-              <View>
-                <Text style={[styles.modalTitle, { color: colors.text }]}>
-                  {selectedOrder?.orderNumber}
-                </Text>
-                <Text style={[styles.modalSub, { color: colors.textSecondary }]}>
-                  {selectedOrder ? ORDER_STATUS_LABELS[selectedOrder.status] : ''}
-                </Text>
-              </View>
-              <Pressable
-                onPress={() => setSelectedOrder(null)}
-                style={[styles.closeBtn, { backgroundColor: colors.surfaceElevated }]}>
-                <Ionicons name="close" size={20} color={colors.text} />
-              </Pressable>
-            </View>
-
-            {selectedOrder ? (
-              <ScrollView
-                style={styles.modalBody}
-                contentContainerStyle={styles.modalBodyContent}
-                showsVerticalScrollIndicator={false}>
-                <View
-                  style={[
-                    styles.block,
-                    { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-                  ]}>
-                  <Text style={[styles.blockTitle, { color: colors.text }]}>
-                    Thông tin nhận hàng
-                  </Text>
-                  <Text style={[styles.blockText, { color: colors.textSecondary }]}>
-                    User ID: {selectedOrder.userId}
-                  </Text>
-                  <Text style={[styles.blockText, { color: colors.textSecondary }]}>
-                    {selectedOrder.shippingAddress.recipientName} ·{' '}
-                    {selectedOrder.shippingAddress.phone}
-                  </Text>
-                  <Text style={[styles.blockText, { color: colors.textSecondary }]}>
-                    {selectedOrder.shippingAddress.streetAddress},{' '}
-                    {selectedOrder.shippingAddress.ward},{' '}
-                    {selectedOrder.shippingAddress.district},{' '}
-                    {selectedOrder.shippingAddress.province}
-                  </Text>
-                  {selectedOrder.trackingCode || selectedOrder.shippingCarrier ? (
-                    <Text style={[styles.blockText, { color: colors.primary }]}>
-                      Vận chuyển: {selectedOrder.shippingCarrier || 'Standard Express'} ·{' '}
-                      {selectedOrder.trackingCode || 'Chưa có mã'}
-                    </Text>
-                  ) : null}
-                  {selectedOrder.status === 'DELIVERED' ? (
-                    <Text
-                      style={[
-                        styles.blockText,
-                        {
-                          color: selectedOrder.customerConfirmedAt
-                            ? colors.primary
-                            : colors.textSecondary,
-                        },
-                      ]}>
-                      {selectedOrder.customerConfirmedAt
-                        ? `Khách hàng đã xác nhận nhận hàng (${formatOrderDate(
-                            selectedOrder.customerConfirmedAt,
-                          )})`
-                        : 'Đang chờ khách hàng xác nhận đã nhận hàng'}
-                    </Text>
-                  ) : null}
-                </View>
-
-                <View
-                  style={[
-                    styles.block,
-                    { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-                  ]}>
-                  <Text style={[styles.blockTitle, { color: colors.text }]}>
-                    Sản phẩm ({selectedOrder.items.length})
-                  </Text>
-                  {selectedOrder.items.map((item) => (
-                    <View key={item.id} style={styles.itemRow}>
-                      <View style={styles.itemInfo}>
-                        <Text style={[styles.itemName, { color: colors.text }]}>
-                          {item.productName} ({item.variantName})
-                        </Text>
-                        <Text style={[styles.itemSku, { color: colors.textMuted }]}>
-                          {item.sku} · {formatMoney(item.unitPrice, selectedOrder.currency)} ×{' '}
-                          {item.quantity}
-                        </Text>
-                      </View>
-                      <Text style={[styles.itemTotal, { color: colors.text }]}>
-                        {formatMoney(item.lineTotal, selectedOrder.currency)}
-                      </Text>
-                    </View>
-                  ))}
-                  <View style={[styles.divider, { backgroundColor: colors.border }]} />
-                  <View style={styles.itemRow}>
-                    <Text style={[styles.blockText, { color: colors.textSecondary }]}>
-                      Phí vận chuyển
-                    </Text>
-                    <Text style={[styles.blockText, { color: colors.text }]}>
-                      {selectedOrder.shippingFee > 0
-                        ? formatMoney(selectedOrder.shippingFee, selectedOrder.currency)
-                        : 'Miễn phí'}
-                    </Text>
-                  </View>
-                  <View style={styles.itemRow}>
-                    <Text style={[styles.blockTitle, { color: colors.text }]}>Tổng cộng</Text>
-                    <Text style={[styles.amountText, { color: colors.primary }]}>
-                      {formatMoney(selectedOrder.totalAmount, selectedOrder.currency)}
-                    </Text>
-                  </View>
-                </View>
-
-                <View
-                  style={[
-                    styles.block,
-                    { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-                  ]}>
-                  <Text style={[styles.blockTitle, { color: colors.text }]}>
-                    Giao dịch thanh toán
-                  </Text>
-                  {loadingPayments ? (
-                    <ActivityIndicator size="small" color={colors.primary} />
-                  ) : payments.length === 0 ? (
-                    <Text style={[styles.blockText, { color: colors.textMuted }]}>
-                      Chưa ghi nhận giao dịch trong Payment Service.
-                    </Text>
-                  ) : (
-                    payments.map((p) => (
-                      <View key={p.id} style={styles.paymentBox}>
-                        <Text style={[styles.blockText, { color: colors.text }]}>
-                          #{p.id} · {p.provider} · {PAYMENT_STATUS_LABELS[p.status]}
-                        </Text>
-                        <Text style={[styles.itemSku, { color: colors.textSecondary }]}>
-                          Số tiền: {formatMoney(p.amount, p.currency)} · Đã hoàn:{' '}
-                          {formatMoney(p.refundedAmount, p.currency)}
-                        </Text>
-                        {p.providerSessionId ? (
-                          <Text style={[styles.itemSku, { color: colors.textMuted }]}>
-                            Session: {p.providerSessionId}
-                          </Text>
-                        ) : null}
-                        {p.status === 'SUCCEEDED' ? (
-                          <View style={styles.refundBtnWrap}>
-                            <AppButton
-                              title="Hoàn tiền giao dịch này"
-                              variant="danger"
-                              loading={mutating}
-                              onPress={() => void handleRefundPayment(p)}
-                            />
-                          </View>
-                        ) : null}
-                      </View>
-                    ))
-                  )}
-                </View>
-
-                {ORDER_NEXT_TRANSITIONS[selectedOrder.status].length > 0 ? (
-                  <View style={styles.actionsWrap}>
-                    <Text style={[styles.blockTitle, { color: colors.text }]}>
-                      Chuyển trạng thái đơn hàng
-                    </Text>
-
-                    {ORDER_NEXT_TRANSITIONS[selectedOrder.status].includes('SHIPPED') ? (
-                      <View
-                        style={[
-                          styles.block,
-                          { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-                        ]}>
-                        <Text style={[styles.itemSku, { color: colors.textSecondary }]}>
-                          Thông tin bàn giao vận chuyển (khi chuyển Đang giao)
-                        </Text>
-                        <View style={styles.carrierRow}>
-                          {['GHN', 'GHTK', 'ViettelPost', 'Standard Express'].map((carrier) => {
-                            const active = shippingCarrier === carrier;
-                            return (
-                              <Pressable
-                                key={carrier}
-                                onPress={() => setShippingCarrier(carrier)}
-                                style={[
-                                  styles.carrierChip,
-                                  {
-                                    backgroundColor: active
-                                      ? colors.primary
-                                      : colors.surface,
-                                    borderColor: active ? colors.primary : colors.border,
-                                  },
-                                ]}>
-                                <Text
-                                  style={[
-                                    styles.carrierChipText,
-                                    { color: active ? colors.primaryText : colors.textSecondary },
-                                  ]}>
-                                  {carrier}
-                                </Text>
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                        <AppInput
-                          label="Mã vận đơn"
-                          value={trackingCode}
-                          onChangeText={setTrackingCode}
-                          placeholder="Nhập mã vận đơn (tùy chọn)"
-                          autoCapitalize="characters"
-                        />
-                      </View>
-                    ) : null}
-
-                    <View style={styles.actionBtns}>
-                      {ORDER_NEXT_TRANSITIONS[selectedOrder.status].map((nextStatus) => (
-                        <AppButton
-                          key={nextStatus}
-                          title={ORDER_STATUS_LABELS[nextStatus]}
-                          variant={nextStatus === 'CANCELLED' ? 'danger' : 'primary'}
-                          loading={mutating}
-                          onPress={() => void handleUpdateStatus(nextStatus)}
-                        />
-                      ))}
-                    </View>
-                  </View>
-                ) : null}
-              </ScrollView>
-            ) : null}
-          </View>
-        </View>
-      </Modal>
+      <AdminOrderDetailModal
+        order={selectedOrder}
+        payments={payments}
+        loadingPayments={loadingPayments}
+        mutating={mutating}
+        onClose={() => setSelectedOrder(null)}
+        onUpdateStatus={handleUpdateStatus}
+        onRefundPayment={handleRefundPayment}
+      />
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { gap: Spacing.md },
-  toolbar: {
-    borderWidth: 1,
-    borderRadius: Radii.xl,
-    padding: Spacing.md,
-    gap: Spacing.md,
-  },
-  searchRow: {
-    gap: Spacing.md,
-    alignItems: 'stretch',
-    justifyContent: 'space-between',
-  },
-  searchInputWrap: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: Radii.md,
-    paddingHorizontal: Spacing.md,
-    height: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-  },
-  toolbarActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.md,
-  },
-  countText: { fontSize: 13, fontWeight: '600' },
-  tabsContent: { gap: Spacing.xs },
-  tabChip: {
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 6,
-    borderRadius: Radii.full,
-    borderWidth: 1,
-  },
-  tabChipText: { fontSize: 12, fontWeight: '600' },
-  loadingBox: { paddingVertical: Spacing['2xl'] },
-  emptyCard: {
-    borderWidth: 1,
-    borderRadius: Radii.xl,
-    padding: Spacing.xl,
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  emptyTitle: { fontSize: 18, fontWeight: '700' },
-  emptyDesc: { fontSize: 13, textAlign: 'center' },
-  list: { gap: Spacing.sm },
-  orderCard: {
-    borderWidth: 1,
-    borderRadius: Radii.lg,
-    padding: Spacing.md,
-    gap: Spacing.sm,
-  },
-  orderRowTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: Spacing.sm,
-  },
-  orderMainInfo: { flex: 1, gap: 2 },
-  orderNumber: { fontSize: 15, fontWeight: '700' },
-  orderSub: { fontSize: 12 },
-  statusPill: {
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
-    borderRadius: Radii.full,
-  },
-  statusPillText: { fontSize: 12, fontWeight: '700' },
-  orderRowBottom: {
-    borderTopWidth: 1,
-    paddingTop: Spacing.sm,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  dateText: { fontSize: 12 },
-  amountText: { fontSize: 15, fontWeight: '700' },
-  paginationRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: Spacing.sm,
-  },
-  pageText: { fontSize: 13, fontWeight: '600' },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: Spacing.md,
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: 600,
-    maxHeight: '90%',
-    borderRadius: Radii.xl,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  modalHeader: {
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    borderBottomWidth: 1,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  modalTitle: { fontSize: 18, fontWeight: '700' },
-  modalSub: { fontSize: 13, marginTop: 2 },
-  closeBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: Radii.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modalBody: { flexGrow: 0 },
-  modalBodyContent: { padding: Spacing.lg, gap: Spacing.md },
-  block: {
-    borderWidth: 1,
-    borderRadius: Radii.lg,
-    padding: Spacing.md,
-    gap: Spacing.xs,
-  },
-  blockTitle: { fontSize: 13, fontWeight: '700' },
-  blockText: { fontSize: 13, lineHeight: 20 },
-  itemRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: Spacing.sm,
-    paddingVertical: 4,
-  },
-  itemInfo: { flex: 1 },
-  itemName: { fontSize: 13, fontWeight: '600' },
-  itemSku: { fontSize: 12, marginTop: 2 },
-  itemTotal: { fontSize: 13, fontWeight: '600' },
-  divider: { height: 1, marginVertical: Spacing.xs },
-  paymentBox: { gap: 4, paddingTop: 4 },
-  refundBtnWrap: { marginTop: Spacing.xs },
-  actionsWrap: { gap: Spacing.sm },
-  actionBtns: { gap: Spacing.sm },
-  carrierRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs, marginBottom: 4 },
-  carrierChip: {
-    paddingHorizontal: Spacing.sm + 2,
-    paddingVertical: 5,
-    borderRadius: Radii.full,
-    borderWidth: 1,
-  },
-  carrierChipText: { fontSize: 12, fontWeight: '600' },
-});
