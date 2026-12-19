@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   StyleProp,
   StyleSheet,
@@ -59,6 +60,11 @@ export function AppButton({
       disabled={isDisabled}
       style={({ pressed }) => [
         styles.button,
+        Platform.OS === 'web' &&
+          ({
+            transitionProperty: 'transform, opacity, background-color',
+            transitionDuration: '120ms',
+          } as unknown as ViewStyle),
         variant === 'primary' && Shadows.sm,
         {
           backgroundColor: getBackgroundColor(pressed),
@@ -69,7 +75,8 @@ export function AppButton({
                 ? colors.error
                 : 'transparent',
           borderWidth: variant === 'outline' || variant === 'danger' ? 1 : 0,
-          opacity: isDisabled ? 0.55 : pressed ? 0.92 : 1,
+          opacity: isDisabled ? 0.55 : pressed ? 0.9 : 1,
+          transform: [{ scale: !isDisabled && pressed ? 0.98 : 1 }],
         },
         style,
       ]}>

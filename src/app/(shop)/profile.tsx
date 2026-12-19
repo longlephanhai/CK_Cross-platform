@@ -1,12 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components/ui/app-button';
-import { Layout, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
+import { TactilePressable } from '@/components/ui/tactile-pressable';
+import { Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useAuth } from '@/contexts/auth-context';
+import { useShop } from '@/contexts/shop-context';
 import { useTheme } from '@/hooks/use-theme';
 
 function getRoleLabel(roles: string[]): string {
@@ -19,7 +21,9 @@ function getRoleLabel(roles: string[]): string {
 export default function ShopProfileScreen() {
   const { colors } = useTheme();
   const { isAuthenticated, isStaffOrAdmin, profile, user, signOut } = useAuth();
+  const { cartCount, favoriteIds } = useShop();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
   const fullName =
     [profile?.lastName, profile?.firstName].filter(Boolean).join(' ') ||
@@ -37,7 +41,13 @@ export default function ShopProfileScreen() {
     .join('');
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
+    <SafeAreaView
+      style={[
+        styles.safeArea,
+        { backgroundColor: colors.background },
+        Platform.OS === 'web' && ({ overflowX: 'hidden' } as unknown as object),
+      ]}
+      edges={['top']}>
       <View
         style={[
           styles.header,
@@ -48,32 +58,73 @@ export default function ShopProfileScreen() {
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Spacing['2xl'] + insets.bottom + 24 },
+        ]}
         showsVerticalScrollIndicator={false}>
         {!isAuthenticated ? (
-          <View
-            style={[
-              styles.card,
-              Shadows.sm,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}>
-            <View style={[styles.avatarCircle, { backgroundColor: colors.primarySoft }]}>
-              <Ionicons name="person-outline" size={32} color={colors.primary} />
+          <View style={styles.profileStack}>
+            <View
+              style={[
+                styles.card,
+                Shadows.sm,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}>
+              <View style={[styles.avatarCircle, { backgroundColor: colors.primarySoft }]}>
+                <Ionicons name="person-outline" size={32} color={colors.primary} />
+              </View>
+              <Text style={[styles.title, { color: colors.text }]}>
+                Bạn đang xem với tư cách Khách
+              </Text>
+              <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+                Đăng nhập hoặc tạo tài khoản khách hàng để lưu giỏ hàng, đặt đơn và theo dõi
+                hóa đơn.
+              </Text>
+              <View style={styles.btnStack}>
+                <AppButton title="Đăng nhập" onPress={() => router.push('/(auth)/login')} />
+                <AppButton
+                  title="Đăng ký tài khoản mới"
+                  variant="outline"
+                  onPress={() => router.push('/(auth)/register')}
+                />
+              </View>
             </View>
-            <Text style={[styles.title, { color: colors.text }]}>
-              Bạn đang xem với tư cách Khách
-            </Text>
-            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-              Đăng nhập hoặc tạo tài khoản khách hàng để lưu giỏ hàng, đặt đơn và theo dõi
-              hóa đơn.
-            </Text>
-            <View style={styles.btnStack}>
-              <AppButton title="Đăng nhập" onPress={() => router.push('/(auth)/login')} />
-              <AppButton
-                title="Đăng ký tài khoản mới"
-                variant="outline"
-                onPress={() => router.push('/(auth)/register')}
-              />
+
+            <View
+              style={[
+                styles.infoCard,
+                Shadows.sm,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}>
+              <TactilePressable
+                onPress={() => router.push('/(shop)/cart')}
+                style={styles.shortcutRow}>
+                <Ionicons name="bag-handle-outline" size={20} color={colors.primary} />
+                <View style={styles.infoTextWrap}>
+                  <Text style={[styles.infoTitle, { color: colors.text }]}>
+                    Giỏ hàng hiện tại
+                  </Text>
+                  <Text style={[styles.infoDesc, { color: colors.textSecondary }]}>
+                    {cartCount > 0 ? `${cartCount} sản phẩm đang chờ` : 'Chưa có sản phẩm'}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+              </TactilePressable>
+
+              <View style={[styles.divider, { backgroundColor: colors.border }]} />
+
+              <View style={styles.shortcutRow}>
+                <Ionicons name="heart-outline" size={20} color={colors.error} />
+                <View style={styles.infoTextWrap}>
+                  <Text style={[styles.infoTitle, { color: colors.text }]}>
+                    Sản phẩm yêu thích
+                  </Text>
+                  <Text style={[styles.infoDesc, { color: colors.textSecondary }]}>
+                    {favoriteIds.length} sản phẩm đã lưu
+                  </Text>
+                </View>
+              </View>
             </View>
           </View>
         ) : (
@@ -107,19 +158,48 @@ export default function ShopProfileScreen() {
                 Shadows.sm,
                 { backgroundColor: colors.surface, borderColor: colors.border },
               ]}>
-              <View style={styles.infoRow}>
-                <Ionicons name="bag-check-outline" size={20} color={colors.textSecondary} />
+              <TactilePressable
+                onPress={() => router.push('/(shop)/cart')}
+                style={styles.shortcutRow}>
+                <Ionicons name="bag-handle-outline" size={20} color={colors.primary} />
                 <View style={styles.infoTextWrap}>
-                  <Text style={[styles.infoTitle, { color: colors.text }]}>Đơn hàng của tôi</Text>
+                  <Text style={[styles.infoTitle, { color: colors.text }]}>Giỏ hàng</Text>
                   <Text style={[styles.infoDesc, { color: colors.textSecondary }]}>
-                    Sẽ mở khóa sau khi hoàn thiện luồng Giỏ hàng & Thanh toán.
+                    {cartCount > 0 ? `${cartCount} sản phẩm trong giỏ` : 'Giỏ hàng đang trống'}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+              </TactilePressable>
+
+              <View style={[styles.divider, { backgroundColor: colors.border }]} />
+
+              <View style={styles.shortcutRow}>
+                <Ionicons name="heart-outline" size={20} color={colors.error} />
+                <View style={styles.infoTextWrap}>
+                  <Text style={[styles.infoTitle, { color: colors.text }]}>
+                    Sản phẩm yêu thích
+                  </Text>
+                  <Text style={[styles.infoDesc, { color: colors.textSecondary }]}>
+                    {favoriteIds.length} sản phẩm đã đánh dấu yêu thích
                   </Text>
                 </View>
               </View>
 
               <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
-              <View style={styles.infoRow}>
+              <View style={styles.shortcutRow}>
+                <Ionicons name="bag-check-outline" size={20} color={colors.textSecondary} />
+                <View style={styles.infoTextWrap}>
+                  <Text style={[styles.infoTitle, { color: colors.text }]}>Đơn hàng của tôi</Text>
+                  <Text style={[styles.infoDesc, { color: colors.textSecondary }]}>
+                    Sẽ mở khóa sau khi hoàn thiện luồng Thanh toán.
+                  </Text>
+                </View>
+              </View>
+
+              <View style={[styles.divider, { backgroundColor: colors.border }]} />
+
+              <View style={styles.shortcutRow}>
                 <Ionicons name="location-outline" size={20} color={colors.textSecondary} />
                 <View style={styles.infoTextWrap}>
                   <Text style={[styles.infoTitle, { color: colors.text }]}>
@@ -151,6 +231,8 @@ export default function ShopProfileScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    width: '100%',
+    overflow: 'hidden',
   },
   header: {
     paddingHorizontal: Spacing.lg,
@@ -165,7 +247,6 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: Spacing.md,
-    paddingBottom: Spacing['2xl'],
     maxWidth: 560,
     width: '100%',
     alignSelf: 'center',
@@ -217,16 +298,21 @@ const styles = StyleSheet.create({
   infoCard: {
     borderWidth: 1,
     borderRadius: Radii.lg,
-    padding: Spacing.lg,
-    gap: Spacing.md,
+    padding: Spacing.md,
+    gap: Spacing.xs,
   },
-  infoRow: {
+  shortcutRow: {
+    minHeight: 48,
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: Spacing.md,
+    paddingVertical: Spacing.xs,
+    paddingHorizontal: Spacing.xs,
+    borderRadius: Radii.md,
   },
   infoTextWrap: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   infoTitle: {
@@ -238,5 +324,6 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: 1,
+    marginVertical: Spacing.xs,
   },
 });

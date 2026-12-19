@@ -4,37 +4,30 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  Pressable,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components/ui/app-button';
 import { StatusBanner } from '@/components/ui/status-banner';
-import { Layout, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
-import { useAuth } from '@/contexts/auth-context';
+import { TactilePressable } from '@/components/ui/tactile-pressable';
+import { Radii, Shadows, Spacing, Typography } from '@/constants/theme';
+import { useShop } from '@/contexts/shop-context';
 import { useTheme } from '@/hooks/use-theme';
 import { extractApiErrorMessage } from '@/services/api/client';
 import { productApi } from '@/services/api/product.api';
 import { Product, ProductVariant } from '@/types/product.types';
-
-function formatMoney(amount: number, currency = 'vnd'): string {
-  if (currency.toLowerCase() === 'usd') {
-    return `$${(amount / 100).toLocaleString('en-US', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    })}`;
-  }
-  return `${amount.toLocaleString('vi-VN')} ₫`;
-}
+import { formatMoney } from '@/utils/product-format';
 
 export default function ProductDetailScreen() {
   const { colors } = useTheme();
-  const { isAuthenticated } = useAuth();
+  const { addToCart, cartCount, isFavorite, toggleFavorite } = useShop();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
 
   const [product, setProduct] = useState<Product | null>(null);
@@ -125,31 +118,83 @@ export default function ProductDetailScreen() {
   };
 
   const handleAddToCartPress = () => {
-    if (!isAuthenticated) {
-      router.push('/(auth)/login');
-      return;
+    if (!product || !selectedVariant) return;
+    const added = addToCart(product, selectedVariant, 1);
+    if (added) {
+      setNotice(
+        `Đã thêm "${product.name} (${selectedVariant.name})" vào giỏ hàng.`,
+      );
     }
-    if (!selectedVariant) return;
-    setNotice(
-      `Đã chọn "${product?.name} (${selectedVariant.name})" • SKU: ${selectedVariant.sku}. Module Giỏ hàng & Đặt đơn sẽ được kết nối ở bước tiếp theo.`,
-    );
   };
 
+  const favorited = product ? isFavorite(product.id) : false;
+
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
-      {/* Top Navigation */}
+    <SafeAreaView
+      style={[
+        styles.safeArea,
+        { backgroundColor: colors.background },
+        Platform.OS === 'web' && ({ overflowX: 'hidden' } as unknown as object),
+      ]}
+      edges={['top']}>
+      {/* Minimalist Top Navigation with >= 44x44px tap targets */}
       <View
         style={[
           styles.topBar,
           { backgroundColor: colors.surface, borderBottomColor: colors.border },
         ]}>
-        <Pressable
+        <TactilePressable
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/(shop)'))}
           style={styles.backBtn}
-          hitSlop={8}>
+          accessibilityRole="button"
+          accessibilityLabel="Quay lại">
           <Ionicons name="arrow-back" size={20} color={colors.text} />
           <Text style={[styles.backText, { color: colors.text }]}>Quay lại</Text>
-        </Pressable>
+        </TactilePressable>
+
+        <View style={styles.topActions}>
+          {product ? (
+            <TactilePressable
+              onPress={() => toggleFavorite(product.id)}
+              minTapTarget
+              pressScale={0.9}
+              style={[
+                styles.iconActionBtn,
+                {
+                  backgroundColor: favorited ? colors.errorSoft : colors.surfaceElevated,
+                  borderColor: favorited ? colors.error : colors.border,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={favorited ? 'Bỏ yêu thích' : 'Yêu thích'}>
+              <Ionicons
+                name={favorited ? 'heart' : 'heart-outline'}
+                size={20}
+                color={favorited ? colors.error : colors.text}
+              />
+            </TactilePressable>
+          ) : null}
+
+          <TactilePressable
+            onPress={() => router.push('/(shop)/cart')}
+            minTapTarget
+            pressScale={0.9}
+            style={[
+              styles.iconActionBtn,
+              { backgroundColor: colors.primarySoft, borderColor: colors.primary },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={`Xem giỏ hàng, ${cartCount} sản phẩm`}>
+            <Ionicons name="cart-outline" size={20} color={colors.primary} />
+            {cartCount > 0 ? (
+              <View style={[styles.cartBadge, { backgroundColor: colors.error }]}>
+                <Text style={styles.cartBadgeText}>
+                  {cartCount > 99 ? '99+' : cartCount}
+                </Text>
+              </View>
+            ) : null}
+          </TactilePressable>
+        </View>
       </View>
 
       {loading ? (
@@ -204,9 +249,10 @@ export default function ProductDetailScreen() {
                   {galleryImages.map((url) => {
                     const active = activeImageUrl === url;
                     return (
-                      <Pressable
+                      <TactilePressable
                         key={url}
                         onPress={() => setActiveImageUrl(url)}
+                        pressScale={0.94}
                         style={[
                           styles.thumbBtn,
                           {
@@ -214,7 +260,7 @@ export default function ProductDetailScreen() {
                           },
                         ]}>
                         <Image source={{ uri: url }} style={styles.thumbImg} />
-                      </Pressable>
+                      </TactilePressable>
                     );
                   })}
                 </ScrollView>
@@ -303,9 +349,10 @@ export default function ProductDetailScreen() {
                       .map(([k, v]) => `${k}: ${v}`)
                       .join(' • ');
                     return (
-                      <Pressable
+                      <TactilePressable
                         key={variant.id}
                         onPress={() => handleSelectVariant(variant)}
+                        pressScale={0.98}
                         style={[
                           styles.variantChip,
                           {
@@ -330,7 +377,7 @@ export default function ProductDetailScreen() {
                           {formatMoney(variant.price, variant.currency)}
                           {attrSummary ? ` • ${attrSummary}` : ''}
                         </Text>
-                      </Pressable>
+                      </TactilePressable>
                     );
                   })}
                 </View>
@@ -385,20 +432,35 @@ export default function ProductDetailScreen() {
               </View>
             ) : null}
 
-            {notice ? <StatusBanner tone="info" message={notice} /> : null}
+            {notice ? (
+              <View style={styles.noticeWrap}>
+                <StatusBanner tone="success" message={notice} />
+                <AppButton
+                  title={`Xem giỏ hàng (${cartCount})`}
+                  variant="outline"
+                  onPress={() => router.push('/(shop)/cart')}
+                />
+              </View>
+            ) : null}
           </ScrollView>
 
-          {/* Bottom CTA */}
+          {/* Bottom CTA respecting SafeArea Bottom */}
           <View
             style={[
               styles.bottomBar,
-              { backgroundColor: colors.surface, borderTopColor: colors.border },
+              {
+                backgroundColor: colors.surface,
+                borderTopColor: colors.border,
+                paddingBottom: Math.max(insets.bottom, Spacing.md),
+              },
             ]}>
             <View style={styles.bottomPriceWrap}>
               <Text style={[styles.bottomLabel, { color: colors.textSecondary }]}>
                 Giá tạm tính
               </Text>
-              <Text style={[styles.bottomPrice, { color: colors.primary }]}>
+              <Text
+                style={[styles.bottomPrice, { color: colors.primary }]}
+                numberOfLines={1}>
                 {selectedVariant
                   ? formatMoney(selectedVariant.price, selectedVariant.currency)
                   : '--'}
@@ -406,8 +468,9 @@ export default function ProductDetailScreen() {
             </View>
             <View style={styles.bottomBtnWrap}>
               <AppButton
-                title={isAuthenticated ? 'Thêm vào giỏ hàng' : 'Đăng nhập để mua'}
+                title="Thêm vào giỏ hàng"
                 onPress={handleAddToCartPress}
+                disabled={!selectedVariant}
               />
             </View>
           </View>
@@ -420,21 +483,57 @@ export default function ProductDetailScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    width: '100%',
+    overflow: 'hidden',
   },
   topBar: {
     paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm + 2,
+    paddingVertical: Spacing.xs + 2,
     borderBottomWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
   },
   backBtn: {
+    minHeight: 44,
+    minWidth: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.xs + 2,
-    alignSelf: 'flex-start',
+    paddingRight: Spacing.sm,
   },
   backText: {
     ...Typography.bodyMedium,
     fontWeight: '600',
+  },
+  topActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs + 2,
+  },
+  iconActionBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    position: 'relative',
+  },
+  cartBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: Radii.full,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cartBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
   },
   centerBox: {
     flex: 1,
@@ -551,6 +650,7 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   variantChip: {
+    minHeight: 48,
     borderWidth: 1,
     borderRadius: Radii.md,
     padding: Spacing.md,
@@ -589,16 +689,21 @@ const styles = StyleSheet.create({
     ...Typography.body,
     lineHeight: 22,
   },
+  noticeWrap: {
+    gap: Spacing.sm,
+  },
   bottomBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.md,
     paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
+    paddingTop: Spacing.md,
     borderTopWidth: 1,
   },
   bottomPriceWrap: {
+    flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   bottomLabel: {
@@ -606,9 +711,10 @@ const styles = StyleSheet.create({
   },
   bottomPrice: {
     ...Typography.h3,
+    fontWeight: '800',
   },
   bottomBtnWrap: {
-    flex: 1,
-    maxWidth: 240,
+    flexShrink: 0,
+    minWidth: 168,
   },
 });

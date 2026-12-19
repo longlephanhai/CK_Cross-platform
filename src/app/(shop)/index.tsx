@@ -3,27 +3,33 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
-  Pressable,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   useWindowDimensions,
   View,
+  ViewStyle,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ProductCard } from '@/components/shop/product-card';
+import { ShopMobileHeader } from '@/components/shop/shop-mobile-header';
 import { AppButton } from '@/components/ui/app-button';
 import { StatusBanner } from '@/components/ui/status-banner';
+import { TactilePressable } from '@/components/ui/tactile-pressable';
 import { Layout, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
-import { useAuth } from '@/contexts/auth-context';
 import { useTheme } from '@/hooks/use-theme';
 import { categoryApi } from '@/services/api/category.api';
 import { extractApiErrorMessage } from '@/services/api/client';
 import { productApi } from '@/services/api/product.api';
 import { Category } from '@/types/category.types';
-import { Product, ProductSortOption, ProductVariant } from '@/types/product.types';
+import { Product, ProductSortOption } from '@/types/product.types';
+import {
+  getDefaultVariant,
+  getDescendantCategoryIds,
+  getDiscountPercent,
+} from '@/utils/product-format';
 
 const PAGE_LIMIT = 12;
 
@@ -34,38 +40,62 @@ const SORT_OPTIONS: Array<{ value: ProductSortOption; label: string }> = [
   { value: 'name_asc', label: 'Tên A → Z' },
 ];
 
-function formatMoney(amount: number, currency = 'vnd'): string {
-  if (currency.toLowerCase() === 'usd') {
-    return `$${(amount / 100).toLocaleString('en-US', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    })}`;
-  }
-  return `${amount.toLocaleString('vi-VN')} ₫`;
-}
+const CATEGORY_ICONS: Array<keyof typeof Ionicons.glyphMap> = [
+  'laptop-outline',
+  'headset-outline',
+  'phone-portrait-outline',
+  'watch-outline',
+  'home-outline',
+  'shirt-outline',
+  'sparkles-outline',
+  'cube-outline',
+];
 
-function getDefaultVariant(variants: ProductVariant[]): ProductVariant | null {
-  if (!variants || variants.length === 0) return null;
-  return variants.find((v) => v.isDefault && v.isActive) ?? variants.find((v) => v.isDefault) ?? variants[0];
-}
+const WEB_SNAP_SCROLL_STYLE =
+  Platform.OS === 'web'
+    ? ({
+        scrollSnapType: 'x mandatory',
+        WebkitOverflowScrolling: 'touch',
+      } as unknown as ViewStyle)
+    : undefined;
+
+const WEB_SNAP_ITEM_STYLE =
+  Platform.OS === 'web'
+    ? ({
+        scrollSnapAlign: 'start',
+      } as unknown as ViewStyle)
+    : undefined;
 
 export default function ShopHomeScreen() {
   const { colors } = useTheme();
-  const { isAuthenticated, isStaffOrAdmin, profile, user } = useAuth();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ categoryId?: string }>();
   const { width } = useWindowDimensions();
 
+  const isMobileViewport = width < 620;
   const columns = width >= Layout.desktopBreakpoint ? 4 : width >= 620 ? 3 : 2;
   const cardBasis = `${100 / columns}%` as const;
+  const horizontalGap = Spacing.sm;
+
+  // Snap interval widths sized smoothly for 375px–430px viewports
+  const categoryCardWidth = 108;
+  const categoryCardGap = Spacing.sm;
+  const carouselCardWidth = isMobileViewport
+    ? Math.min(184, Math.max(156, Math.round(width * 0.44)))
+    : 210;
+  const carouselCardGap = Spacing.sm + 2;
 
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [categoriesReady, setCategoriesReady] = useState(false);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [scrolled, setScrolled] = useState(false);
 
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -79,42 +109,74 @@ export default function ShopHomeScreen() {
         setSelectedCategoryId(parsed);
         setPage(1);
       }
+      router.setParams({ categoryId: undefined });
     }
-  }, [params.categoryId]);
+  }, [params.categoryId, router]);
 
   useEffect(() => {
+    const trimmed = search.trim();
+    if (trimmed === debouncedSearch) return;
     const timer = setTimeout(() => {
-      setDebouncedSearch(search.trim());
+      setDebouncedSearch(trimmed);
       setPage(1);
     }, 250);
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [search, debouncedSearch]);
+
+  useEffect(() => {
+    if (!toastMsg) return;
+    const timer = setTimeout(() => setToastMsg(null), 2200);
+    return () => clearTimeout(timer);
+  }, [toastMsg]);
+
+  useEffect(() => {
+    let active = true;
+    async function loadCategories() {
+      try {
+        const categoryList = await categoryApi.getList({ isActive: true, sort: 'hierarchy' });
+        if (active) {
+          setCategories(categoryList);
+        }
+      } catch {
+        // Non-blocking: product list can still load even if categories fail
+      } finally {
+        if (active) {
+          setCategoriesReady(true);
+        }
+      }
+    }
+    void loadCategories();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const loadShopData = useCallback(async () => {
+    if (!categoriesReady) return;
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [productRes, categoryList] = await Promise.all([
-        productApi.getList({
-          page,
-          limit: PAGE_LIMIT,
-          isActive: true,
-          sort: sortBy,
-          ...(debouncedSearch ? { search: debouncedSearch } : {}),
-          ...(selectedCategoryId ? { categoryId: selectedCategoryId } : {}),
-        }),
-        categoryApi.getList({ isActive: true, sort: 'hierarchy' }),
-      ]);
+      const categoryIds = selectedCategoryId
+        ? getDescendantCategoryIds(selectedCategoryId, categories)
+        : undefined;
+
+      const productRes = await productApi.getList({
+        page,
+        limit: PAGE_LIMIT,
+        isActive: true,
+        sort: sortBy,
+        ...(debouncedSearch ? { search: debouncedSearch } : {}),
+        ...(categoryIds && categoryIds.length > 0 ? { categoryIds } : {}),
+      });
       setProducts(productRes.items);
       setTotal(productRes.total);
       setTotalPages(productRes.totalPages);
-      setCategories(categoryList);
     } catch (error) {
       setErrorMsg(extractApiErrorMessage(error));
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, page, selectedCategoryId, sortBy]);
+  }, [categories, categoriesReady, debouncedSearch, page, selectedCategoryId, sortBy]);
 
   useEffect(() => {
     void loadShopData();
@@ -130,188 +192,427 @@ export default function ShopHomeScreen() {
     [categories, selectedCategoryId],
   );
 
-  const displayName =
-    [profile?.lastName, profile?.firstName].filter(Boolean).join(' ') ||
-    user?.name ||
-    user?.email ||
-    'Tài khoản';
+  const activeRootCategoryId = selectedCategory?.parentId ?? selectedCategory?.id ?? null;
+
+  const subCategories = useMemo(() => {
+    if (!activeRootCategoryId) return [];
+    return categories.filter((c) => c.parentId === activeRootCategoryId);
+  }, [categories, activeRootCategoryId]);
+
+  const isFiltering = Boolean(debouncedSearch || selectedCategoryId);
+
+  const flashSaleProducts = useMemo(() => {
+    const discounted = products.filter((item) => {
+      const variant = getDefaultVariant(item.variants ?? []);
+      return getDiscountPercent(variant) > 0;
+    });
+    return (discounted.length > 0 ? discounted : products).slice(0, 6);
+  }, [products]);
+
+  const suggestedProducts = useMemo(() => {
+    const flashIds = new Set(flashSaleProducts.map((p) => p.id));
+    const remaining = products.filter((p) => !flashIds.has(p.id));
+    return (remaining.length >= 2 ? remaining : products).slice(0, 6);
+  }, [products, flashSaleProducts]);
+
+  const handleSelectCategory = (categoryId: number | null) => {
+    setSelectedCategoryId((prev) => (prev === categoryId ? null : categoryId));
+    setPage(1);
+  };
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
-      {/* Top Bar */}
-      <View
-        style={[
-          styles.header,
-          { backgroundColor: colors.surface, borderBottomColor: colors.border },
-        ]}>
-        <View style={styles.headerTopRow}>
-          <View style={styles.brandWrap}>
-            <View style={[styles.brandIcon, { backgroundColor: colors.primary }]}>
-              <Ionicons name="bag-handle-outline" size={18} color={colors.primaryText} />
-            </View>
-            <View>
-              <Text style={[styles.brandTitle, { color: colors.text }]}>E-Shop</Text>
-              <Text style={[styles.brandSub, { color: colors.textSecondary }]}>
-                Mua sắm đa ngành hàng
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.headerActions}>
-            {isStaffOrAdmin ? (
-              <Pressable
-                onPress={() => router.push('/admin')}
-                style={[
-                  styles.headerPill,
-                  { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-                ]}>
-                <Ionicons name="shield-outline" size={15} color={colors.text} />
-                <Text style={[styles.headerPillText, { color: colors.text }]}>Admin</Text>
-              </Pressable>
-            ) : null}
-
-            {isAuthenticated ? (
-              <Pressable
-                onPress={() => router.push('/(shop)/profile')}
-                style={[
-                  styles.headerPill,
-                  { backgroundColor: colors.primarySoft, borderColor: colors.primary },
-                ]}>
-                <Ionicons name="person-circle-outline" size={16} color={colors.primary} />
-                <Text
-                  style={[styles.headerPillText, { color: colors.primary }]}
-                  numberOfLines={1}>
-                  {displayName}
-                </Text>
-              </Pressable>
-            ) : (
-              <Pressable
-                onPress={() => router.push('/(auth)/login')}
-                style={[
-                  styles.headerPill,
-                  { backgroundColor: colors.primary, borderColor: colors.primary },
-                ]}>
-                <Ionicons name="log-in-outline" size={16} color={colors.primaryText} />
-                <Text style={[styles.headerPillText, { color: colors.primaryText }]}>
-                  Đăng nhập
-                </Text>
-              </Pressable>
-            )}
-          </View>
-        </View>
-
-        {/* Search Input */}
-        <View
-          style={[
-            styles.searchBox,
-            { backgroundColor: colors.background, borderColor: colors.border },
-          ]}>
-          <Ionicons name="search-outline" size={18} color={colors.textMuted} />
-          <TextInput
-            value={search}
-            onChangeText={setSearch}
-            placeholder="Tìm sản phẩm, thương hiệu hoặc mã SKU..."
-            placeholderTextColor={colors.textMuted}
-            style={[styles.searchInput, { color: colors.text }]}
-          />
-          {search ? (
-            <Pressable onPress={() => setSearch('')} hitSlop={8}>
-              <Ionicons name="close-circle" size={18} color={colors.textMuted} />
-            </Pressable>
-          ) : null}
-        </View>
-      </View>
+    <SafeAreaView
+      style={[
+        styles.safeArea,
+        { backgroundColor: colors.background },
+        Platform.OS === 'web' && ({ overflowX: 'hidden' } as unknown as ViewStyle),
+      ]}
+      edges={['top']}>
+      {/* Minimalist Header + Sticky Search Bar */}
+      <ShopMobileHeader
+        searchValue={search}
+        onSearchChange={setSearch}
+        onSubmitSearch={() => {
+          if (search.trim()) {
+            router.push({ pathname: '/(shop)/search', params: { q: search.trim() } });
+          }
+        }}
+        categories={categories}
+        onSelectCategory={handleSelectCategory}
+        elevated={scrolled}
+      />
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Spacing['2xl'] + insets.bottom + 24 },
+        ]}
+        onScroll={(e) => setScrolled(e.nativeEvent.contentOffset.y > 6)}
+        scrollEventThrottle={16}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
-        {/* Category Chips */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipsScroll}>
-          <Pressable
-            onPress={() => {
-              setSelectedCategoryId(null);
-              setPage(1);
-            }}
-            style={[
-              styles.catChip,
-              {
-                backgroundColor:
-                  selectedCategoryId === null ? colors.primary : colors.surface,
-                borderColor: selectedCategoryId === null ? colors.primary : colors.border,
-              },
-            ]}>
-            <Text
-              style={[
-                styles.catChipText,
-                { color: selectedCategoryId === null ? colors.primaryText : colors.text },
-              ]}>
-              Tất cả
-            </Text>
-          </Pressable>
+        {toastMsg ? <StatusBanner tone="success" message={toastMsg} /> : null}
+        {errorMsg ? <StatusBanner tone="error" message={errorMsg} /> : null}
 
-          {selectedCategory && selectedCategory.parentId ? (
-            <Pressable
-              onPress={() => {
-                setSelectedCategoryId(null);
-                setPage(1);
-              }}
-              style={[
-                styles.catChip,
-                { backgroundColor: colors.primary, borderColor: colors.primary },
-              ]}>
-              <Text style={[styles.catChipText, { color: colors.primaryText }]}>
-                {selectedCategory.name} ×
+        {/* Horizontal Snap Section 1: Featured Categories */}
+        {rootCategories.length > 0 ? (
+          <View style={styles.sectionBlock}>
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                Danh mục nổi bật
               </Text>
-            </Pressable>
-          ) : null}
+              <TactilePressable
+                onPress={() => router.push('/(shop)/categories')}
+                minTapTarget
+                style={styles.sectionActionBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Xem tất cả danh mục">
+                <Text style={[styles.sectionActionText, { color: colors.primary }]}>
+                  Xem tất cả
+                </Text>
+                <Ionicons name="chevron-forward" size={14} color={colors.primary} />
+              </TactilePressable>
+            </View>
 
-          {rootCategories.map((cat) => {
-            const active = selectedCategoryId === cat.id;
-            return (
-              <Pressable
-                key={cat.id}
-                onPress={() => {
-                  setSelectedCategoryId(active ? null : cat.id);
-                  setPage(1);
-                }}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              decelerationRate="fast"
+              snapToInterval={categoryCardWidth + categoryCardGap}
+              snapToAlignment="start"
+              style={WEB_SNAP_SCROLL_STYLE}
+              contentContainerStyle={styles.snapRow}>
+              <TactilePressable
+                onPress={() => handleSelectCategory(null)}
+                pressScale={0.96}
                 style={[
-                  styles.catChip,
+                  styles.featuredCatCard,
+                  WEB_SNAP_ITEM_STYLE,
+                  Shadows.sm,
                   {
-                    backgroundColor: active ? colors.primary : colors.surface,
-                    borderColor: active ? colors.primary : colors.border,
+                    width: categoryCardWidth,
+                    backgroundColor:
+                      selectedCategoryId === null ? colors.primarySoft : colors.surface,
+                    borderColor:
+                      selectedCategoryId === null ? colors.primary : colors.border,
                   },
                 ]}>
+                <View
+                  style={[
+                    styles.featuredCatIcon,
+                    {
+                      backgroundColor:
+                        selectedCategoryId === null
+                          ? colors.primary
+                          : colors.surfaceElevated,
+                    },
+                  ]}>
+                  <Ionicons
+                    name="apps-outline"
+                    size={20}
+                    color={
+                      selectedCategoryId === null ? colors.primaryText : colors.primary
+                    }
+                  />
+                </View>
                 <Text
                   style={[
-                    styles.catChipText,
-                    { color: active ? colors.primaryText : colors.text },
-                  ]}>
-                  {cat.name}
+                    styles.featuredCatName,
+                    {
+                      color:
+                        selectedCategoryId === null ? colors.primary : colors.text,
+                    },
+                  ]}
+                  numberOfLines={2}>
+                  Tất cả
                 </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+              </TactilePressable>
 
-        {/* Sort & Count Row */}
+              {rootCategories.map((cat, idx) => {
+                const active = activeRootCategoryId === cat.id;
+                const iconName = CATEGORY_ICONS[idx % CATEGORY_ICONS.length];
+                return (
+                  <TactilePressable
+                    key={cat.id}
+                    onPress={() => {
+                      if (selectedCategory?.parentId === cat.id) {
+                        setSelectedCategoryId(cat.id);
+                        setPage(1);
+                      } else {
+                        handleSelectCategory(cat.id);
+                      }
+                    }}
+                    pressScale={0.96}
+                    style={[
+                      styles.featuredCatCard,
+                      WEB_SNAP_ITEM_STYLE,
+                      Shadows.sm,
+                      {
+                        width: categoryCardWidth,
+                        backgroundColor: active ? colors.primarySoft : colors.surface,
+                        borderColor: active ? colors.primary : colors.border,
+                      },
+                    ]}>
+                    <View
+                      style={[
+                        styles.featuredCatIcon,
+                        {
+                          backgroundColor: active
+                            ? colors.primary
+                            : colors.surfaceElevated,
+                        },
+                      ]}>
+                      <Ionicons
+                        name={iconName}
+                        size={20}
+                        color={active ? colors.primaryText : colors.primary}
+                      />
+                    </View>
+                    <Text
+                      style={[
+                        styles.featuredCatName,
+                        { color: active ? colors.primary : colors.text },
+                      ]}
+                      numberOfLines={2}>
+                      {cat.name}
+                    </Text>
+                  </TactilePressable>
+                );
+              })}
+            </ScrollView>
+
+            {/* Sub-category chips when a parent category with children is selected */}
+            {subCategories.length > 0 && activeRootCategoryId ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipsScroll}>
+                <TactilePressable
+                  onPress={() => {
+                    setSelectedCategoryId(activeRootCategoryId);
+                    setPage(1);
+                  }}
+                  pressScale={0.96}
+                  style={[
+                    styles.subCatChip,
+                    {
+                      backgroundColor:
+                        selectedCategoryId === activeRootCategoryId
+                          ? colors.primary
+                          : colors.surface,
+                      borderColor:
+                        selectedCategoryId === activeRootCategoryId
+                          ? colors.primary
+                          : colors.border,
+                    },
+                  ]}>
+                  <Text
+                    style={[
+                      styles.subCatChipText,
+                      {
+                        color:
+                          selectedCategoryId === activeRootCategoryId
+                            ? colors.primaryText
+                            : colors.text,
+                      },
+                    ]}>
+                    Tất cả mục này
+                  </Text>
+                </TactilePressable>
+
+                {subCategories.map((sub) => {
+                  const active = selectedCategoryId === sub.id;
+                  return (
+                    <TactilePressable
+                      key={sub.id}
+                      onPress={() => {
+                        setSelectedCategoryId(
+                          active ? activeRootCategoryId : sub.id,
+                        );
+                        setPage(1);
+                      }}
+                      pressScale={0.96}
+                      style={[
+                        styles.subCatChip,
+                        {
+                          backgroundColor: active ? colors.primary : colors.surface,
+                          borderColor: active ? colors.primary : colors.border,
+                        },
+                      ]}>
+                      <Text
+                        style={[
+                          styles.subCatChipText,
+                          { color: active ? colors.primaryText : colors.text },
+                        ]}>
+                        {sub.name}
+                      </Text>
+                    </TactilePressable>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
+          </View>
+        ) : null}
+
+        {/* Active Filter Pill if Child Category or Search Active */}
+        {selectedCategory || debouncedSearch ? (
+          <View
+            style={[
+              styles.activeFilterBar,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}>
+            <View style={styles.activeFilterInfo}>
+              <Ionicons name="funnel-outline" size={16} color={colors.primary} />
+              <Text style={[styles.activeFilterText, { color: colors.text }]} numberOfLines={1}>
+                {selectedCategory ? `Danh mục: ${selectedCategory.name}` : ''}
+                {selectedCategory && debouncedSearch ? ' • ' : ''}
+                {debouncedSearch ? `Từ khóa: "${debouncedSearch}"` : ''}
+              </Text>
+            </View>
+            <TactilePressable
+              onPress={() => {
+                setSelectedCategoryId(null);
+                setSearch('');
+                setDebouncedSearch('');
+                setPage(1);
+              }}
+              minTapTarget
+              style={[styles.clearFilterBtn, { backgroundColor: colors.primarySoft }]}>
+              <Text style={[styles.clearFilterText, { color: colors.primary }]}>Xóa lọc</Text>
+            </TactilePressable>
+          </View>
+        ) : null}
+
+        {/* Horizontal Snap Section 2: Flash Sale (visible on default discovery view) */}
+        {!loading && !isFiltering && flashSaleProducts.length > 0 ? (
+          <View style={styles.sectionBlock}>
+            <View style={styles.sectionHeader}>
+              <View style={styles.flashTitleRow}>
+                <View style={[styles.flashBadge, { backgroundColor: colors.errorSoft }]}>
+                  <Ionicons name="flash" size={15} color={colors.error} />
+                  <Text style={[styles.flashBadgeText, { color: colors.error }]}>
+                    FLASH SALE
+                  </Text>
+                </View>
+                <Text style={[styles.sectionSub, { color: colors.textSecondary }]}>
+                  Ưu đãi nổi bật
+                </Text>
+              </View>
+
+              <TactilePressable
+                onPress={() => router.push('/(shop)/search')}
+                minTapTarget
+                style={styles.sectionActionBtn}>
+                <Text style={[styles.sectionActionText, { color: colors.primary }]}>
+                  Khám phá
+                </Text>
+                <Ionicons name="chevron-forward" size={14} color={colors.primary} />
+              </TactilePressable>
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              decelerationRate="fast"
+              snapToInterval={carouselCardWidth + carouselCardGap}
+              snapToAlignment="start"
+              style={WEB_SNAP_SCROLL_STYLE}
+              contentContainerStyle={styles.carouselRow}>
+              {flashSaleProducts.map((product) => (
+                <View
+                  key={`flash-${product.id}`}
+                  style={[
+                    WEB_SNAP_ITEM_STYLE,
+                    { width: carouselCardWidth },
+                  ]}>
+                  <ProductCard
+                    compact
+                    product={product}
+                    onPress={() => router.push(`/(shop)/product/${product.id}`)}
+                    onAddedToCart={(p) =>
+                      setToastMsg(`Đã thêm "${p.name}" vào giỏ hàng`)
+                    }
+                  />
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
+
+        {/* Horizontal Snap Section 3: Suggested Products */}
+        {!loading && !isFiltering && suggestedProducts.length > 1 ? (
+          <View style={styles.sectionBlock}>
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                Sản phẩm gợi ý
+              </Text>
+              <TactilePressable
+                onPress={() => router.push('/(shop)/search')}
+                minTapTarget
+                style={styles.sectionActionBtn}>
+                <Text style={[styles.sectionActionText, { color: colors.primary }]}>
+                  Tìm thêm
+                </Text>
+                <Ionicons name="chevron-forward" size={14} color={colors.primary} />
+              </TactilePressable>
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              decelerationRate="fast"
+              snapToInterval={carouselCardWidth + carouselCardGap}
+              snapToAlignment="start"
+              style={WEB_SNAP_SCROLL_STYLE}
+              contentContainerStyle={styles.carouselRow}>
+              {suggestedProducts.map((product) => (
+                <View
+                  key={`suggest-${product.id}`}
+                  style={[
+                    WEB_SNAP_ITEM_STYLE,
+                    { width: carouselCardWidth },
+                  ]}>
+                  <ProductCard
+                    compact
+                    product={product}
+                    onPress={() => router.push(`/(shop)/product/${product.id}`)}
+                    onAddedToCart={(p) =>
+                      setToastMsg(`Đã thêm "${p.name}" vào giỏ hàng`)
+                    }
+                  />
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
+
+        {/* Sort & Product Catalog Header */}
+        <View style={styles.catalogHeader}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            {isFiltering ? 'Kết quả sản phẩm' : 'Tất cả sản phẩm'}
+          </Text>
+          <Text style={[styles.countText, { color: colors.textSecondary }]}>
+            {total} sản phẩm
+          </Text>
+        </View>
+
         <View style={styles.sortRow}>
           <ScrollView
             horizontal
+            style={styles.sortScroll}
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chipsScroll}>
             {SORT_OPTIONS.map((opt) => {
               const active = sortBy === opt.value;
               return (
-                <Pressable
+                <TactilePressable
                   key={opt.value}
                   onPress={() => {
                     setSortBy(opt.value);
                     setPage(1);
                   }}
+                  pressScale={0.96}
                   style={[
                     styles.sortChip,
                     {
@@ -326,19 +627,13 @@ export default function ShopHomeScreen() {
                     ]}>
                     {opt.label}
                   </Text>
-                </Pressable>
+                </TactilePressable>
               );
             })}
           </ScrollView>
-
-          <Text style={[styles.countText, { color: colors.textSecondary }]}>
-            {total} sản phẩm
-          </Text>
         </View>
 
-        {errorMsg ? <StatusBanner tone="error" message={errorMsg} /> : null}
-
-        {/* Product Grid */}
+        {/* Responsive 2-Column Mobile Product Grid */}
         {loading ? (
           <View style={styles.centerBox}>
             <ActivityIndicator size="large" color={colors.primary} />
@@ -373,93 +668,23 @@ export default function ShopHomeScreen() {
             ) : null}
           </View>
         ) : (
-          <View style={styles.grid}>
-            {products.map((product) => {
-              const variant = getDefaultVariant(product.variants ?? []);
-              const thumb =
-                product.thumbnailUrl || product.images?.[0]?.url || variant?.imageUrl;
-              const hasDiscount = Boolean(
-                variant?.compareAtPrice && variant.compareAtPrice > variant.price,
-              );
-              const discountPct =
-                hasDiscount && variant?.compareAtPrice
-                  ? Math.round(
-                      ((variant.compareAtPrice - variant.price) / variant.compareAtPrice) * 100,
-                    )
-                  : 0;
-
-              return (
-                <View key={product.id} style={[styles.gridItem, { width: cardBasis }]}>
-                  <Pressable
-                    onPress={() => router.push(`/(shop)/product/${product.id}`)}
-                    style={({ pressed }) => [
-                      styles.productCard,
-                      Shadows.sm,
-                      {
-                        backgroundColor: colors.surface,
-                        borderColor: colors.border,
-                        opacity: pressed ? 0.92 : 1,
-                      },
-                    ]}>
-                    <View
-                      style={[
-                        styles.imageWrap,
-                        { backgroundColor: colors.surfaceElevated },
-                      ]}>
-                      {thumb ? (
-                        <Image
-                          source={{ uri: thumb }}
-                          style={styles.productImage}
-                          resizeMode="cover"
-                        />
-                      ) : (
-                        <Ionicons name="cube-outline" size={34} color={colors.primary} />
-                      )}
-                      {discountPct > 0 ? (
-                        <View
-                          style={[styles.discountBadge, { backgroundColor: colors.error }]}>
-                          <Text style={styles.discountText}>-{discountPct}%</Text>
-                        </View>
-                      ) : null}
-                    </View>
-
-                    <View style={styles.productBody}>
-                      <Text
-                        style={[styles.productMeta, { color: colors.textMuted }]}
-                        numberOfLines={1}>
-                        {product.brand || product.category?.name || 'Sản phẩm'}
-                      </Text>
-
-                      <Text
-                        style={[styles.productName, { color: colors.text }]}
-                        numberOfLines={2}>
-                        {product.name}
-                      </Text>
-
-                      {variant ? (
-                        <View style={styles.priceBlock}>
-                          <Text style={[styles.priceText, { color: colors.primary }]}>
-                            {formatMoney(variant.price, variant.currency)}
-                          </Text>
-                          {hasDiscount && variant.compareAtPrice ? (
-                            <Text
-                              style={[styles.compareText, { color: colors.textMuted }]}>
-                              {formatMoney(variant.compareAtPrice, variant.currency)}
-                            </Text>
-                          ) : null}
-                        </View>
-                      ) : null}
-
-                      {(product.variants?.length ?? 0) > 1 ? (
-                        <Text style={[styles.variantHint, { color: colors.textSecondary }]}>
-                          {product.variants.length} phiên bản
-                        </Text>
-                      ) : null}
-                    </View>
-                  </Pressable>
-                </View>
-              );
-            })}
+          <View style={[styles.grid, { marginHorizontal: -(horizontalGap / 2) }]}>
+            {products.map((product) => (
+              <View
+                key={product.id}
+                style={[
+                  styles.gridItem,
+                  { width: cardBasis, padding: horizontalGap / 2 },
+                ]}>
+                <ProductCard
+                  product={product}
+                  onPress={() => router.push(`/(shop)/product/${product.id}`)}
+                  onAddedToCart={(p) =>
+                    setToastMsg(`Đã thêm "${p.name}" vào giỏ hàng`)
+                  }
+                />
+              </View>
+            ))}
           </View>
         )}
 
@@ -495,71 +720,8 @@ export default function ShopHomeScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-  },
-  header: {
-    paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.sm,
-    paddingBottom: Spacing.md,
-    borderBottomWidth: 1,
-    gap: Spacing.sm + 2,
-  },
-  headerTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-  },
-  brandWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  brandIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: Radii.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  brandTitle: {
-    ...Typography.h3,
-  },
-  brandSub: {
-    ...Typography.caption,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs + 2,
-  },
-  headerPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    borderWidth: 1,
-    borderRadius: Radii.full,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.xs + 2,
-    maxWidth: 160,
-  },
-  headerPillText: {
-    ...Typography.caption,
-    fontWeight: '600',
-  },
-  searchBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: Radii.md,
-    paddingHorizontal: Spacing.md,
-    minHeight: 42,
-    gap: Spacing.sm,
-  },
-  searchInput: {
-    flex: 1,
-    ...Typography.body,
-    paddingVertical: Spacing.xs + 2,
-    outlineStyle: 'none' as unknown as undefined,
+    width: '100%',
+    overflow: 'hidden',
   },
   scroll: {
     flex: 1,
@@ -567,43 +729,174 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: Spacing.md,
     gap: Spacing.md,
-    paddingBottom: Spacing['2xl'],
     maxWidth: Layout.contentMaxWidth,
     width: '100%',
     alignSelf: 'center',
+  },
+  sectionBlock: {
+    gap: Spacing.sm,
+    minWidth: 0,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    minHeight: 44,
+  },
+  sectionTitle: {
+    ...Typography.h3,
+    fontWeight: '700',
+  },
+  sectionSub: {
+    ...Typography.caption,
+  },
+  sectionActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    minHeight: 44,
+    paddingHorizontal: Spacing.xs,
+  },
+  sectionActionText: {
+    ...Typography.caption,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  snapRow: {
+    gap: Spacing.sm,
+    paddingVertical: 2,
+  },
+  featuredCatCard: {
+    borderWidth: 1,
+    borderRadius: Radii.lg,
+    padding: Spacing.sm + 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.xs + 2,
+    minHeight: 96,
+  },
+  featuredCatIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: Radii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  featuredCatName: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  subCatChip: {
+    minHeight: 44,
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderRadius: Radii.full,
+    paddingHorizontal: Spacing.md,
+  },
+  subCatChipText: {
+    ...Typography.caption,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  flashTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    flex: 1,
+    minWidth: 0,
+  },
+  flashBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: Radii.sm,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+  },
+  flashBadgeText: {
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+  },
+  carouselRow: {
+    gap: Spacing.sm + 2,
+    paddingVertical: 2,
+  },
+  activeFilterBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    borderWidth: 1,
+    borderRadius: Radii.md,
+    paddingLeft: Spacing.md,
+    paddingRight: 4,
+    paddingVertical: 4,
+    minHeight: 48,
+  },
+  activeFilterInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs + 2,
+    flex: 1,
+    minWidth: 0,
+  },
+  activeFilterText: {
+    ...Typography.caption,
+    fontSize: 13,
+    fontWeight: '600',
+    flex: 1,
+  },
+  clearFilterBtn: {
+    minHeight: 44,
+    minWidth: 44,
+    paddingHorizontal: Spacing.md,
+    borderRadius: Radii.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  clearFilterText: {
+    ...Typography.caption,
+    fontWeight: '700',
+  },
+  catalogHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    marginTop: Spacing.xs,
+  },
+  countText: {
+    ...Typography.caption,
+    fontWeight: '600',
+    flexShrink: 0,
+  },
+  sortRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minWidth: 0,
+  },
+  sortScroll: {
+    flex: 1,
+    minWidth: 0,
   },
   chipsScroll: {
     gap: Spacing.xs + 2,
     paddingVertical: 2,
   },
-  catChip: {
-    borderWidth: 1,
-    borderRadius: Radii.full,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.xs + 3,
-  },
-  catChipText: {
-    ...Typography.caption,
-    fontWeight: '600',
-  },
-  sortRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-  },
   sortChip: {
+    minHeight: 44,
+    justifyContent: 'center',
     borderWidth: 1,
-    borderRadius: Radii.sm,
-    paddingHorizontal: Spacing.sm + 2,
-    paddingVertical: Spacing.xs + 1,
+    borderRadius: Radii.md,
+    paddingHorizontal: Spacing.md,
   },
   sortChipText: {
     ...Typography.caption,
-    fontWeight: '600',
-  },
-  countText: {
-    ...Typography.caption,
+    fontSize: 13,
     fontWeight: '600',
   },
   centerBox: {
@@ -629,69 +922,9 @@ const styles = StyleSheet.create({
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    marginHorizontal: -Spacing.xs,
   },
   gridItem: {
-    padding: Spacing.xs,
-  },
-  productCard: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: Radii.lg,
-    overflow: 'hidden',
-  },
-  imageWrap: {
-    height: 140,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  productImage: {
-    width: '100%',
-    height: '100%',
-  },
-  discountBadge: {
-    position: 'absolute',
-    top: Spacing.sm,
-    left: Spacing.sm,
-    borderRadius: Radii.sm,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  discountText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  productBody: {
-    padding: Spacing.md,
-    gap: 4,
-  },
-  productMeta: {
-    ...Typography.caption,
-    fontWeight: '600',
-  },
-  productName: {
-    ...Typography.bodyMedium,
-    minHeight: 42,
-  },
-  priceBlock: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    flexWrap: 'wrap',
-    gap: Spacing.xs + 2,
-    marginTop: 2,
-  },
-  priceText: {
-    ...Typography.bodyMedium,
-    fontWeight: '700',
-  },
-  compareText: {
-    ...Typography.caption,
-    textDecorationLine: 'line-through',
-  },
-  variantHint: {
-    ...Typography.caption,
+    minWidth: 0,
   },
   paginationRow: {
     borderWidth: 1,

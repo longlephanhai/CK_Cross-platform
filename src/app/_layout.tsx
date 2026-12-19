@@ -5,6 +5,7 @@ import React, { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { AuthProvider, useAuth } from '@/contexts/auth-context';
+import { ShopProvider } from '@/contexts/shop-context';
 import { useTheme } from '@/hooks/use-theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -76,7 +77,9 @@ function RootNavigator() {
 export default function RootLayout() {
   return (
     <AuthProvider>
-      <RootNavigator />
+      <ShopProvider>
+        <RootNavigator />
+      </ShopProvider>
     </AuthProvider>
   );
 }

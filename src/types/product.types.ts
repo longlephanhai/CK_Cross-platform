@@ -58,6 +58,7 @@ export interface ProductQueryParams {
   limit?: number;
   search?: string;
   categoryId?: number;
+  categoryIds?: number[];
   brand?: string;
   minPrice?: number;
   maxPrice?: number;

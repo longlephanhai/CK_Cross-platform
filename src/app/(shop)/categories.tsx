@@ -3,15 +3,16 @@ import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { StatusBanner } from '@/components/ui/status-banner';
+import { TactilePressable } from '@/components/ui/tactile-pressable';
 import { Layout, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { categoryApi } from '@/services/api/category.api';
@@ -21,6 +22,7 @@ import { Category } from '@/types/category.types';
 export default function ShopCategoriesScreen() {
   const { colors } = useTheme();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [expandedIds, setExpandedIds] = useState<number[]>([]);
@@ -77,7 +79,13 @@ export default function ShopCategoriesScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
+    <SafeAreaView
+      style={[
+        styles.safeArea,
+        { backgroundColor: colors.background },
+        Platform.OS === 'web' && ({ overflowX: 'hidden' } as unknown as object),
+      ]}
+      edges={['top']}>
       <View
         style={[
           styles.header,
@@ -91,7 +99,10 @@ export default function ShopCategoriesScreen() {
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Spacing['2xl'] + insets.bottom + 24 },
+        ]}
         showsVerticalScrollIndicator={false}>
         {errorMsg ? <StatusBanner tone="error" message={errorMsg} /> : null}
 
@@ -127,8 +138,9 @@ export default function ShopCategoriesScreen() {
                   { backgroundColor: colors.surface, borderColor: colors.border },
                 ]}>
                 <View style={styles.rootRow}>
-                  <Pressable
+                  <TactilePressable
                     onPress={() => openCategoryProducts(root.id)}
+                    pressScale={0.985}
                     style={styles.rootMain}>
                     <View
                       style={[
@@ -138,7 +150,9 @@ export default function ShopCategoriesScreen() {
                       <Ionicons name="folder-outline" size={20} color={colors.primary} />
                     </View>
                     <View style={styles.rootInfo}>
-                      <Text style={[styles.rootName, { color: colors.text }]}>{root.name}</Text>
+                      <Text style={[styles.rootName, { color: colors.text }]} numberOfLines={1}>
+                        {root.name}
+                      </Text>
                       {root.description ? (
                         <Text
                           style={[styles.rootDesc, { color: colors.textSecondary }]}
@@ -147,12 +161,13 @@ export default function ShopCategoriesScreen() {
                         </Text>
                       ) : null}
                     </View>
-                  </Pressable>
+                  </TactilePressable>
 
                   {children.length > 0 ? (
-                    <Pressable
+                    <TactilePressable
                       onPress={() => toggleExpand(root.id)}
-                      hitSlop={8}
+                      minTapTarget
+                      pressScale={0.92}
                       style={[
                         styles.expandBtn,
                         {
@@ -174,30 +189,28 @@ export default function ShopCategoriesScreen() {
                         size={16}
                         color={isExpanded ? colors.primary : colors.textSecondary}
                       />
-                    </Pressable>
+                    </TactilePressable>
                   ) : (
-                    <Pressable
+                    <TactilePressable
                       onPress={() => openCategoryProducts(root.id)}
-                      hitSlop={8}
+                      minTapTarget
+                      pressScale={0.92}
                       style={styles.arrowBtn}>
                       <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-                    </Pressable>
+                    </TactilePressable>
                   )}
                 </View>
 
                 {isExpanded && children.length > 0 ? (
                   <View style={[styles.childrenList, { borderTopColor: colors.border }]}>
                     {children.map((child) => (
-                      <Pressable
+                      <TactilePressable
                         key={child.id}
                         onPress={() => openCategoryProducts(child.id)}
-                        style={({ pressed }) => [
+                        pressScale={0.985}
+                        style={[
                           styles.childItem,
-                          {
-                            backgroundColor: pressed
-                              ? colors.primarySoft
-                              : colors.surfaceElevated,
-                          },
+                          { backgroundColor: colors.surfaceElevated },
                         ]}>
                         <View style={styles.childLeft}>
                           <Ionicons
@@ -205,7 +218,7 @@ export default function ShopCategoriesScreen() {
                             size={16}
                             color={colors.primary}
                           />
-                          <Text style={[styles.childName, { color: colors.text }]}>
+                          <Text style={[styles.childName, { color: colors.text }]} numberOfLines={1}>
                             {child.name}
                           </Text>
                         </View>
@@ -214,7 +227,7 @@ export default function ShopCategoriesScreen() {
                           size={16}
                           color={colors.textMuted}
                         />
-                      </Pressable>
+                      </TactilePressable>
                     ))}
                   </View>
                 ) : null}
@@ -230,6 +243,8 @@ export default function ShopCategoriesScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    width: '100%',
+    overflow: 'hidden',
   },
   header: {
     paddingHorizontal: Spacing.lg,
@@ -249,7 +264,6 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: Spacing.md,
     gap: Spacing.md,
-    paddingBottom: Spacing['2xl'],
     maxWidth: Layout.contentMaxWidth,
     width: '100%',
     alignSelf: 'center',
@@ -278,24 +292,30 @@ const styles = StyleSheet.create({
   rootRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: Spacing.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     gap: Spacing.sm,
+    minWidth: 0,
   },
   rootMain: {
     flex: 1,
+    minWidth: 0,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
   },
   rootIcon: {
-    width: 42,
-    height: 42,
+    width: 44,
+    height: 44,
     borderRadius: Radii.md,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   rootInfo: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   rootName: {
@@ -305,20 +325,25 @@ const styles = StyleSheet.create({
     ...Typography.caption,
   },
   expandBtn: {
+    minWidth: 48,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 4,
     borderWidth: 1,
     borderRadius: Radii.full,
     paddingHorizontal: Spacing.sm + 2,
-    paddingVertical: Spacing.xs + 2,
+    flexShrink: 0,
   },
   expandText: {
     ...Typography.caption,
     fontWeight: '700',
   },
   arrowBtn: {
-    padding: Spacing.xs,
+    width: 44,
+    height: 44,
+    flexShrink: 0,
   },
   childrenList: {
     borderTopWidth: 1,
@@ -326,20 +351,23 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   childItem: {
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderRadius: Radii.md,
     paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm + 2,
+    paddingVertical: Spacing.sm,
   },
   childLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
     flex: 1,
+    minWidth: 0,
   },
   childName: {
     ...Typography.bodyMedium,
+    flex: 1,
   },
 });
