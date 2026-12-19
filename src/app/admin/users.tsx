@@ -119,7 +119,7 @@ export default function AdminUsersScreen() {
         <View style={styles.field}>
           <AppInput
             label="Họ"
-            placeholder="Nguyễn"
+            placeholder="Nhập họ"
             value={lastName}
             onChangeText={(text) => {
               setLastName(text);
@@ -132,7 +132,7 @@ export default function AdminUsersScreen() {
         <View style={styles.field}>
           <AppInput
             label="Tên"
-            placeholder="An"
+            placeholder="Nhập tên"
             value={firstName}
             onChangeText={(text) => {
               setFirstName(text);
@@ -149,7 +149,7 @@ export default function AdminUsersScreen() {
           <AppInput
             label="Email"
             leftIcon="mail-outline"
-            placeholder="staff@example.com"
+            placeholder="Nhập email nhân sự"
             value={email}
             onChangeText={(text) => {
               setEmail(text);
@@ -163,7 +163,7 @@ export default function AdminUsersScreen() {
           <AppInput
             label="Mật khẩu"
             leftIcon="key-outline"
-            placeholder="Tối thiểu 6 ký tự"
+            placeholder="Nhập mật khẩu (tối thiểu 6 ký tự)"
             value={password}
             onChangeText={(text) => {
               setPassword(text);
@@ -232,7 +232,7 @@ export default function AdminUsersScreen() {
           <AppInput
             label="Role ID"
             leftIcon="id-card-outline"
-            placeholder="24 ký tự hex"
+            placeholder="Nhập Role ID (24 ký tự hex)"
             value={roleId}
             onChangeText={(text) => {
               setRoleId(text);

@@ -31,6 +31,13 @@ const MODULES: QuickModuleCard[] = [
     status: 'Sẵn sàng',
   },
   {
+    title: 'Quản lý tồn kho',
+    description: 'Nhập kho, điều chỉnh số lượng và theo dõi sổ cái biến động SKU.',
+    icon: 'archive-outline',
+    href: '/admin/inventory',
+    status: 'Sẵn sàng',
+  },
+  {
     title: 'Hóa đơn B2B',
     description: 'Tạo hóa đơn điện tử và gửi email đính kèm PDF cho khách.',
     icon: 'receipt-outline',
