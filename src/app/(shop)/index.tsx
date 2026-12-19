@@ -25,11 +25,7 @@ import { extractApiErrorMessage } from '@/services/api/client';
 import { productApi } from '@/services/api/product.api';
 import { Category } from '@/types/category.types';
 import { Product, ProductSortOption } from '@/types/product.types';
-import {
-  getDefaultVariant,
-  getDescendantCategoryIds,
-  getDiscountPercent,
-} from '@/utils/product-format';
+import { getDefaultVariant, getDiscountPercent } from '@/utils/product-format';
 
 const PAGE_LIMIT = 12;
 
@@ -88,7 +84,6 @@ export default function ShopHomeScreen() {
 
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [categoriesReady, setCategoriesReady] = useState(false);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
@@ -139,10 +134,6 @@ export default function ShopHomeScreen() {
         }
       } catch {
         // Non-blocking: product list can still load even if categories fail
-      } finally {
-        if (active) {
-          setCategoriesReady(true);
-        }
       }
     }
     void loadCategories();
@@ -152,21 +143,16 @@ export default function ShopHomeScreen() {
   }, []);
 
   const loadShopData = useCallback(async () => {
-    if (!categoriesReady) return;
     setLoading(true);
     setErrorMsg(null);
     try {
-      const categoryIds = selectedCategoryId
-        ? getDescendantCategoryIds(selectedCategoryId, categories)
-        : undefined;
-
       const productRes = await productApi.getList({
         page,
         limit: PAGE_LIMIT,
         isActive: true,
         sort: sortBy,
         ...(debouncedSearch ? { search: debouncedSearch } : {}),
-        ...(categoryIds && categoryIds.length > 0 ? { categoryIds } : {}),
+        ...(selectedCategoryId ? { categoryId: selectedCategoryId } : {}),
       });
       setProducts(productRes.items);
       setTotal(productRes.total);
@@ -176,7 +162,7 @@ export default function ShopHomeScreen() {
     } finally {
       setLoading(false);
     }
-  }, [categories, categoriesReady, debouncedSearch, page, selectedCategoryId, sortBy]);
+  }, [debouncedSearch, page, selectedCategoryId, sortBy]);
 
   useEffect(() => {
     void loadShopData();

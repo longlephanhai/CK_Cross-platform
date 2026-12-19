@@ -23,7 +23,6 @@ import { extractApiErrorMessage } from '@/services/api/client';
 import { productApi } from '@/services/api/product.api';
 import { Category } from '@/types/category.types';
 import { Product, ProductSortOption } from '@/types/product.types';
-import { getDescendantCategoryIds } from '@/utils/product-format';
 
 const QUICK_KEYWORDS = ['Laptop', 'Tai nghe', 'Bàn phím', 'Chuột', 'Màn hình', 'Phụ kiện'];
 
@@ -50,7 +49,6 @@ export default function ShopSearchScreen() {
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
   const [sortBy, setSortBy] = useState<ProductSortOption>('newest');
   const [categories, setCategories] = useState<Category[]>([]);
-  const [categoriesReady, setCategoriesReady] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -90,10 +88,6 @@ export default function ShopSearchScreen() {
         }
       } catch {
         // Non-blocking
-      } finally {
-        if (active) {
-          setCategoriesReady(true);
-        }
       }
     }
     void loadCategories();
@@ -103,21 +97,16 @@ export default function ShopSearchScreen() {
   }, []);
 
   const loadData = useCallback(async () => {
-    if (!categoriesReady) return;
     setLoading(true);
     setErrorMsg(null);
     try {
-      const categoryIds = selectedCategoryId
-        ? getDescendantCategoryIds(selectedCategoryId, categories)
-        : undefined;
-
       const prodRes = await productApi.getList({
         page: 1,
         limit: 20,
         isActive: true,
         sort: sortBy,
         ...(debouncedQuery ? { search: debouncedQuery } : {}),
-        ...(categoryIds && categoryIds.length > 0 ? { categoryIds } : {}),
+        ...(selectedCategoryId ? { categoryId: selectedCategoryId } : {}),
       });
       setProducts(prodRes.items);
       setTotal(prodRes.total);
@@ -126,7 +115,7 @@ export default function ShopSearchScreen() {
     } finally {
       setLoading(false);
     }
-  }, [categories, categoriesReady, debouncedQuery, selectedCategoryId, sortBy]);
+  }, [debouncedQuery, selectedCategoryId, sortBy]);
 
   useEffect(() => {
     void loadData();
