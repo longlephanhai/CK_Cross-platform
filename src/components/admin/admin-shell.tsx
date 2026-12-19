@@ -23,29 +23,29 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { label: 'Tổng quan', href: '/(admin)', matchPath: '/', icon: 'grid-outline' },
+  { label: 'Tổng quan', href: '/admin', matchPath: '/admin', icon: 'grid-outline' },
   {
     label: 'Danh mục',
-    href: '/(admin)/categories',
-    matchPath: '/categories',
+    href: '/admin/categories',
+    matchPath: '/admin/categories',
     icon: 'folder-outline',
   },
   {
     label: 'Sản phẩm',
-    href: '/(admin)/products',
-    matchPath: '/products',
+    href: '/admin/products',
+    matchPath: '/admin/products',
     icon: 'cube-outline',
   },
   {
     label: 'Hóa đơn',
-    href: '/(admin)/invoices',
-    matchPath: '/invoices',
+    href: '/admin/invoices',
+    matchPath: '/admin/invoices',
     icon: 'receipt-outline',
   },
   {
     label: 'Người dùng',
-    href: '/(admin)/users',
-    matchPath: '/users',
+    href: '/admin/users',
+    matchPath: '/admin/users',
     icon: 'people-outline',
   },
 ];

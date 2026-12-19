@@ -13,6 +13,8 @@ export default function AuthLayout() {
         contentStyle: { backgroundColor: colors.background },
       }}>
       <Stack.Screen name="login" />
+      <Stack.Screen name="admin-login" />
+      <Stack.Screen name="register" />
     </Stack>
   );
 }

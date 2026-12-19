@@ -10,7 +10,7 @@ import { useTheme } from '@/hooks/use-theme';
 SplashScreen.preventAutoHideAsync();
 
 function RootNavigator() {
-  const { isHydrating, isAuthenticated } = useAuth();
+  const { isHydrating, isAuthenticated, isStaffOrAdmin } = useAuth();
   const { colors, isDark } = useTheme();
   const segments = useSegments();
   const router = useRouter();
@@ -24,14 +24,34 @@ function RootNavigator() {
   useEffect(() => {
     if (isHydrating) return;
 
-    const inAuthGroup = segments[0] === '(auth)';
+    const rootSegment = segments[0];
+    const inAuthGroup = rootSegment === '(auth)';
+    const inAdminGroup = rootSegment === 'admin';
+    const inShopGroup = rootSegment === '(shop)';
 
-    if (!isAuthenticated && !inAuthGroup) {
-      router.replace('/(auth)/login');
-    } else if (isAuthenticated && inAuthGroup) {
-      router.replace('/(admin)');
+    if (!isAuthenticated) {
+      if (inAdminGroup) {
+        router.replace('/(auth)/admin-login');
+      } else if (!inAuthGroup && !inShopGroup) {
+        router.replace('/(shop)');
+      }
+      return;
     }
-  }, [isHydrating, isAuthenticated, segments, router]);
+
+    if (inAuthGroup) {
+      router.replace(isStaffOrAdmin ? '/admin' : '/(shop)');
+      return;
+    }
+
+    if (inAdminGroup && !isStaffOrAdmin) {
+      router.replace('/(shop)');
+      return;
+    }
+
+    if (!inAdminGroup && !inShopGroup) {
+      router.replace(isStaffOrAdmin ? '/admin' : '/(shop)');
+    }
+  }, [isHydrating, isAuthenticated, isStaffOrAdmin, segments, router]);
 
   if (isHydrating) {
     return (
@@ -45,8 +65,9 @@ function RootNavigator() {
     <ThemeProvider value={isDark ? DarkTheme : DefaultTheme}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="(shop)" />
         <Stack.Screen name="(auth)" />
-        <Stack.Screen name="(admin)" />
+        <Stack.Screen name="admin" />
       </Stack>
     </ThemeProvider>
   );
