@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 
@@ -40,6 +41,8 @@ export function CategoryFormModal({
   const [description, setDescription] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [parentId, setParentId] = useState<number | null>(null);
+  const [parentDropdownOpen, setParentDropdownOpen] = useState(false);
+  const [parentSearch, setParentSearch] = useState('');
   const [isActive, setIsActive] = useState(true);
 
   const [nameError, setNameError] = useState<string | undefined>(undefined);
@@ -63,14 +66,42 @@ export function CategoryFormModal({
       setParentId(null);
       setIsActive(true);
     }
+    setParentDropdownOpen(false);
+    setParentSearch('');
     setNameError(undefined);
     setApiError(null);
   }, [visible, editingCategory]);
 
   const parentCandidates = useMemo(() => {
     if (!editingCategory) return categories;
-    return categories.filter((c) => c.id !== editingCategory.id);
+
+    const excludedIds = new Set<number>([editingCategory.id]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const cat of categories) {
+        if (cat.parentId && excludedIds.has(cat.parentId) && !excludedIds.has(cat.id)) {
+          excludedIds.add(cat.id);
+          added = true;
+        }
+      }
+    }
+
+    return categories.filter((c) => !excludedIds.has(c.id));
   }, [categories, editingCategory]);
+
+  const filteredParentCandidates = useMemo(() => {
+    const q = parentSearch.trim().toLowerCase();
+    if (!q) return parentCandidates;
+    return parentCandidates.filter(
+      (c) => c.name.toLowerCase().includes(q) || c.slug.toLowerCase().includes(q),
+    );
+  }, [parentCandidates, parentSearch]);
+
+  const selectedParent = useMemo(
+    () => categories.find((c) => c.id === parentId) ?? null,
+    [categories, parentId],
+  );
 
   const handleSave = async () => {
     setApiError(null);
@@ -126,7 +157,7 @@ export function CategoryFormModal({
 
             <AppInput
               label="Tên danh mục *"
-              placeholder="Ví dụ: Thiết bị điện tử"
+              placeholder="Nhập tên danh mục"
               value={name}
               onChangeText={(text) => {
                 setName(text);
@@ -138,7 +169,7 @@ export function CategoryFormModal({
 
             <AppInput
               label="Slug (đường dẫn)"
-              placeholder="thiet-bi-dien-tu"
+              placeholder="Nhập slug đường dẫn"
               helperText="Để trống nếu muốn hệ thống tự tạo từ tên danh mục."
               value={slug}
               onChangeText={setSlug}
@@ -146,7 +177,7 @@ export function CategoryFormModal({
 
             <AppInput
               label="Mô tả"
-              placeholder="Mô tả ngắn về danh mục"
+              placeholder="Nhập mô tả ngắn về danh mục"
               value={description}
               onChangeText={setDescription}
               multiline
@@ -157,7 +188,7 @@ export function CategoryFormModal({
 
             <AppInput
               label="URL hình ảnh"
-              placeholder="https://example.com/category.png"
+              placeholder="Nhập URL hình ảnh"
               value={imageUrl}
               onChangeText={setImageUrl}
               keyboardType="url"
@@ -165,52 +196,136 @@ export function CategoryFormModal({
 
             <View style={styles.fieldGroup}>
               <Text style={[styles.fieldLabel, { color: colors.text }]}>Danh mục cha</Text>
-              <View style={styles.chipsWrap}>
-                <Pressable
-                  onPress={() => setParentId(null)}
-                  style={[
-                    styles.chip,
-                    {
-                      backgroundColor:
-                        parentId === null ? colors.primarySoft : colors.surfaceElevated,
-                      borderColor: parentId === null ? colors.primary : colors.border,
-                    },
-                  ]}>
+              <Pressable
+                onPress={() => setParentDropdownOpen((prev) => !prev)}
+                style={[
+                  styles.dropdownTrigger,
+                  {
+                    backgroundColor: colors.background,
+                    borderColor: parentDropdownOpen ? colors.borderFocused : colors.border,
+                  },
+                ]}>
+                <View style={styles.dropdownTriggerContent}>
+                  <Ionicons
+                    name={selectedParent ? 'folder-open-outline' : 'git-network-outline'}
+                    size={18}
+                    color={selectedParent ? colors.primary : colors.textSecondary}
+                  />
                   <Text
                     style={[
-                      styles.chipText,
-                      { color: parentId === null ? colors.primary : colors.textSecondary },
-                    ]}>
-                    Không có (Danh mục gốc)
+                      styles.dropdownTriggerText,
+                      { color: colors.text },
+                    ]}
+                    numberOfLines={1}>
+                    {selectedParent ? selectedParent.name : 'Không có (Danh mục gốc)'}
                   </Text>
-                </Pressable>
+                </View>
+                <Ionicons
+                  name={parentDropdownOpen ? 'chevron-up' : 'chevron-down'}
+                  size={18}
+                  color={colors.textSecondary}
+                />
+              </Pressable>
 
-                {parentCandidates.map((cat) => {
-                  const selected = parentId === cat.id;
-                  return (
+              {parentDropdownOpen ? (
+                <View
+                  style={[
+                    styles.dropdownMenu,
+                    { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                  ]}>
+                  <View
+                    style={[
+                      styles.dropdownSearchBox,
+                      { backgroundColor: colors.surface, borderColor: colors.border },
+                    ]}>
+                    <Ionicons name="search-outline" size={16} color={colors.textMuted} />
+                    <TextInput
+                      value={parentSearch}
+                      onChangeText={setParentSearch}
+                      placeholder="Tìm danh mục cha..."
+                      placeholderTextColor={colors.textMuted}
+                      style={[styles.dropdownSearchInput, { color: colors.text }]}
+                    />
+                    {parentSearch ? (
+                      <Pressable onPress={() => setParentSearch('')} hitSlop={6}>
+                        <Ionicons name="close-circle" size={16} color={colors.textMuted} />
+                      </Pressable>
+                    ) : null}
+                  </View>
+
+                  <ScrollView
+                    style={styles.dropdownList}
+                    nestedScrollEnabled
+                    keyboardShouldPersistTaps="handled">
                     <Pressable
-                      key={cat.id}
-                      onPress={() => setParentId(cat.id)}
+                      onPress={() => {
+                        setParentId(null);
+                        setParentDropdownOpen(false);
+                      }}
                       style={[
-                        styles.chip,
-                        {
-                          backgroundColor: selected
-                            ? colors.primarySoft
-                            : colors.surfaceElevated,
-                          borderColor: selected ? colors.primary : colors.border,
-                        },
+                        styles.dropdownOption,
+                        parentId === null && { backgroundColor: colors.primarySoft },
                       ]}>
                       <Text
                         style={[
-                          styles.chipText,
-                          { color: selected ? colors.primary : colors.textSecondary },
+                          styles.dropdownOptionText,
+                          {
+                            color: parentId === null ? colors.primary : colors.text,
+                            fontWeight: parentId === null ? '600' : '400',
+                          },
                         ]}>
-                        {cat.name}
+                        Không có (Danh mục gốc)
                       </Text>
+                      {parentId === null ? (
+                        <Ionicons name="checkmark" size={16} color={colors.primary} />
+                      ) : null}
                     </Pressable>
-                  );
-                })}
-              </View>
+
+                    {filteredParentCandidates.map((cat) => {
+                      const selected = parentId === cat.id;
+                      return (
+                        <Pressable
+                          key={cat.id}
+                          onPress={() => {
+                            setParentId(cat.id);
+                            setParentDropdownOpen(false);
+                          }}
+                          style={[
+                            styles.dropdownOption,
+                            selected && { backgroundColor: colors.primarySoft },
+                          ]}>
+                          <View style={styles.dropdownOptionInfo}>
+                            <Text
+                              style={[
+                                styles.dropdownOptionText,
+                                {
+                                  color: selected ? colors.primary : colors.text,
+                                  fontWeight: selected ? '600' : '400',
+                                },
+                              ]}>
+                              {cat.name}
+                            </Text>
+                            {cat.parent ? (
+                              <Text style={[styles.dropdownOptionMeta, { color: colors.textMuted }]}>
+                                Thuộc: {cat.parent.name}
+                              </Text>
+                            ) : null}
+                          </View>
+                          {selected ? (
+                            <Ionicons name="checkmark" size={16} color={colors.primary} />
+                          ) : null}
+                        </Pressable>
+                      );
+                    })}
+
+                    {filteredParentCandidates.length === 0 ? (
+                      <Text style={[styles.dropdownEmpty, { color: colors.textMuted }]}>
+                        Không tìm thấy danh mục phù hợp
+                      </Text>
+                    ) : null}
+                  </ScrollView>
+                </View>
+              ) : null}
             </View>
 
             <View
@@ -293,20 +408,73 @@ const styles = StyleSheet.create({
   fieldLabel: {
     ...Typography.label,
   },
-  chipsWrap: {
+  dropdownTrigger: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderRadius: Radii.md,
+    paddingHorizontal: Spacing.md,
+    minHeight: 44,
     gap: Spacing.sm,
   },
-  chip: {
-    borderWidth: 1,
-    borderRadius: Radii.full,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.xs + 3,
+  dropdownTriggerContent: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
   },
-  chipText: {
+  dropdownTriggerText: {
+    ...Typography.body,
+    flex: 1,
+  },
+  dropdownMenu: {
+    borderWidth: 1,
+    borderRadius: Radii.md,
+    padding: Spacing.sm,
+    gap: Spacing.sm,
+  },
+  dropdownSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: Radii.sm,
+    paddingHorizontal: Spacing.sm + 2,
+    minHeight: 38,
+    gap: Spacing.xs + 2,
+  },
+  dropdownSearchInput: {
+    flex: 1,
+    ...Typography.body,
+    paddingVertical: Spacing.xs,
+    outlineStyle: 'none' as unknown as undefined,
+  },
+  dropdownList: {
+    maxHeight: 200,
+  },
+  dropdownOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: Spacing.sm,
+    borderRadius: Radii.sm,
+    gap: Spacing.sm,
+  },
+  dropdownOptionInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  dropdownOptionText: {
+    ...Typography.body,
+  },
+  dropdownOptionMeta: {
     ...Typography.caption,
-    fontWeight: '600',
+  },
+  dropdownEmpty: {
+    ...Typography.caption,
+    textAlign: 'center',
+    paddingVertical: Spacing.md,
   },
   switchRow: {
     flexDirection: 'row',
