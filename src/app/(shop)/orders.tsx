@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Href, useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import { Href, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -33,6 +33,7 @@ import { orderApi } from '@/services/api/order.api';
 import { shopOrdersStyles as styles } from '@/styles/shop-orders.styles';
 import { Invoice } from '@/types/invoice.types';
 import { Order, OrderStatus } from '@/types/order.types';
+import { isStripeSessionExpired } from '@/utils/order-format';
 
 const STATUS_FILTERS: Array<{ label: string; value?: OrderStatus }> = [
   { label: 'Tất cả' },
@@ -51,7 +52,9 @@ export default function ShopOrdersScreen() {
   const { refreshCart } = useShop();
   const { showToast } = useToast();
   const router = useRouter();
+  const { session_id: returnSessionId } = useLocalSearchParams<{ session_id?: string }>();
   const insets = useSafeAreaInsets();
+  const syncingBatchRef = useRef(false);
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [statusFilter, setStatusFilter] = useState<OrderStatus | undefined>(undefined);
@@ -71,6 +74,7 @@ export default function ShopOrdersScreen() {
   const [cancelling, setCancelling] = useState(false);
   const [confirmingOrderId, setConfirmingOrderId] = useState<number | null>(null);
   const [reorderingOrderId, setReorderingOrderId] = useState<number | null>(null);
+  const [syncingOrderId, setSyncingOrderId] = useState<number | null>(null);
   const [reviewingOrder, setReviewingOrder] = useState<Order | null>(null);
 
   useEffect(() => {
@@ -122,6 +126,39 @@ export default function ShopOrdersScreen() {
         });
         setOrders(res.items);
         setTotalPages(res.totalPages);
+
+        const pendingStripe = res.items
+          .filter(
+            (item) =>
+              item.status === 'PENDING_PAYMENT' &&
+              item.paymentMethod === 'STRIPE' &&
+              Boolean(item.paymentId || item.paymentSessionId),
+          )
+          .slice(0, 5);
+
+        if (pendingStripe.length > 0 && !syncingBatchRef.current) {
+          syncingBatchRef.current = true;
+          void Promise.allSettled(pendingStripe.map((item) => orderApi.syncPayment(item.id)))
+            .then((results) => {
+              const syncedMap = new Map<number, Order>();
+              for (const result of results) {
+                if (result.status === 'fulfilled') {
+                  syncedMap.set(result.value.id, result.value);
+                }
+              }
+              const hasChanges = Array.from(syncedMap.values()).some((synced) => {
+                const orig = res.items.find((o) => o.id === synced.id);
+                return orig && orig.status !== synced.status;
+              });
+              if (hasChanges) {
+                setOrders((prev) => prev.map((item) => syncedMap.get(item.id) ?? item));
+                setSelectedOrder((prev) => (prev ? (syncedMap.get(prev.id) ?? prev) : prev));
+              }
+            })
+            .finally(() => {
+              syncingBatchRef.current = false;
+            });
+        }
       } catch (error) {
         setErrorMsg(extractApiErrorMessage(error));
       } finally {
@@ -131,6 +168,12 @@ export default function ShopOrdersScreen() {
     },
     [isAuthenticated, page, statusFilter, debouncedSearch],
   );
+
+  useEffect(() => {
+    if (returnSessionId) {
+      router.replace('/(shop)/orders' as Href);
+    }
+  }, [returnSessionId, router]);
 
   useEffect(() => {
     void loadOrders();
@@ -217,6 +260,39 @@ export default function ShopOrdersScreen() {
       router.push('/(shop)/cart' as Href);
     } finally {
       setReorderingOrderId(null);
+    }
+  };
+
+  const handlePayNow = async (order: Order) => {
+    setSyncingOrderId(order.id);
+    setModalError(null);
+    setErrorMsg(null);
+    try {
+      const synced = await orderApi.syncPayment(order.id);
+      if (selectedOrder?.id === order.id) setSelectedOrder(synced);
+      await loadOrders();
+
+      if (synced.status === 'CONFIRMED') {
+        showToast(`Đơn hàng ${synced.orderNumber} đã thanh toán thành công trên Stripe!`, 'success');
+        return;
+      }
+
+      if (synced.status === 'CANCELLED' || isStripeSessionExpired(synced.expiresAt)) {
+        const msg = `Phiên thanh toán Stripe của đơn ${synced.orderNumber} đã hết hạn.`;
+        if (selectedOrder?.id === order.id) setModalError(msg);
+        else showToast(msg, 'info');
+        return;
+      }
+
+      if (synced.checkoutUrl) {
+        await openExternalCheckoutUrl(synced.checkoutUrl);
+      }
+    } catch (error) {
+      const msg = extractApiErrorMessage(error);
+      if (selectedOrder?.id === order.id) setModalError(msg);
+      else showToast(msg, 'error');
+    } finally {
+      setSyncingOrderId(null);
     }
   };
 
@@ -308,7 +384,40 @@ export default function ShopOrdersScreen() {
             contentContainerStyle={styles.filterContent}>
             {STATUS_FILTERS.map((f) => {
               const active = statusFilter === f.value;
-              return (
+              const handlePayNow = async (order: Order) => {
+    setSyncingOrderId(order.id);
+    setModalError(null);
+    setErrorMsg(null);
+    try {
+      const synced = await orderApi.syncPayment(order.id);
+      if (selectedOrder?.id === order.id) setSelectedOrder(synced);
+      await loadOrders();
+
+      if (synced.status === 'CONFIRMED') {
+        showToast(`Đơn hàng ${synced.orderNumber} đã thanh toán thành công trên Stripe!`, 'success');
+        return;
+      }
+
+      if (synced.status === 'CANCELLED' || isStripeSessionExpired(synced.expiresAt)) {
+        const msg = `Phiên thanh toán Stripe của đơn ${synced.orderNumber} đã hết hạn.`;
+        if (selectedOrder?.id === order.id) setModalError(msg);
+        else showToast(msg, 'info');
+        return;
+      }
+
+      if (synced.checkoutUrl) {
+        await openExternalCheckoutUrl(synced.checkoutUrl);
+      }
+    } catch (error) {
+      const msg = extractApiErrorMessage(error);
+      if (selectedOrder?.id === order.id) setModalError(msg);
+      else showToast(msg, 'error');
+    } finally {
+      setSyncingOrderId(null);
+    }
+  };
+
+  return (
                 <Pressable
                   key={f.label}
                   onPress={() => {
@@ -394,11 +503,12 @@ export default function ShopOrdersScreen() {
                   order={order}
                   confirming={confirmingOrderId === order.id}
                   reordering={reorderingOrderId === order.id}
+                  paying={syncingOrderId === order.id}
                   onOpenDetail={(item) => {
                     setSelectedOrder(item);
                     setModalError(null);
                   }}
-                  onPayNow={(url) => void openExternalCheckoutUrl(url)}
+                  onPayNow={(item) => void handlePayNow(item)}
                   onConfirmDelivery={(item) => void handleConfirmDelivery(item)}
                   onReorder={(item) => void handleReorder(item)}
                 />
@@ -436,8 +546,10 @@ export default function ShopOrdersScreen() {
         cancelling={cancelling}
         confirmingDelivery={confirmingOrderId === selectedOrder?.id}
         reordering={reorderingOrderId === selectedOrder?.id}
+        syncingPayment={syncingOrderId === selectedOrder?.id}
         onClose={() => setSelectedOrder(null)}
         onOpenUrl={(url) => void openExternalCheckoutUrl(url)}
+        onPayOrder={(item) => handlePayNow(item)}
         onOpenProduct={(productId) => {
           setSelectedOrder(null);
           router.push(`/(shop)/product/${productId}` as Href);

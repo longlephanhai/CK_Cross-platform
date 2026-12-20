@@ -88,6 +88,14 @@ export const orderApi = {
     return response.data.data;
   },
 
+  async syncPayment(id: number): Promise<Order> {
+    const response = await apiClient.post<ApiResponse<Order>>(`/orders/${id}/sync-payment`);
+    if (!response.data?.data) {
+      throw new Error('Không thể kiểm tra trạng thái thanh toán.');
+    }
+    return response.data.data;
+  },
+
   async updateStatus(
     id: number,
     status: OrderStatus,

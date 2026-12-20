@@ -46,3 +46,10 @@ export function formatOrderDate(value?: string | null): string {
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString('vi-VN');
 }
+
+export function isStripeSessionExpired(expiresAt?: string | null): boolean {
+  if (!expiresAt) return false;
+  const timestamp = new Date(expiresAt).getTime();
+  if (Number.isNaN(timestamp)) return false;
+  return timestamp <= Date.now();
+}

@@ -11,7 +11,11 @@ import { Shadows, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { Invoice } from '@/types/invoice.types';
 import { Order } from '@/types/order.types';
-import { ORDER_STATUS_LABELS, PAYMENT_METHOD_LABELS } from '@/utils/order-format';
+import {
+  isStripeSessionExpired,
+  ORDER_STATUS_LABELS,
+  PAYMENT_METHOD_LABELS,
+} from '@/utils/order-format';
 import { formatMoney } from '@/utils/product-format';
 import { orderModalStyles as styles } from './order-detail-modal.styles';
 import { OrderTrackingTimeline } from './order-tracking-timeline';
@@ -30,8 +34,10 @@ interface OrderDetailModalProps {
   cancelling: boolean;
   confirmingDelivery: boolean;
   reordering: boolean;
+  syncingPayment?: boolean;
   onClose: () => void;
   onOpenUrl: (url: string) => void;
+  onPayOrder: (order: Order) => void | Promise<void>;
   onOpenProduct: (productId: number) => void;
   onCancelOrder: (reason?: string) => Promise<void>;
   onConfirmDelivery: (order: Order) => Promise<void>;
@@ -48,8 +54,10 @@ export function OrderDetailModal({
   cancelling,
   confirmingDelivery,
   reordering,
+  syncingPayment = false,
   onClose,
   onOpenUrl,
+  onPayOrder,
   onOpenProduct,
   onCancelOrder,
   onConfirmDelivery,
@@ -360,8 +368,13 @@ export function OrderDetailModal({
                   order.paymentMethod === 'STRIPE' &&
                   order.checkoutUrl ? (
                     <AppButton
-                      title="Thanh toán ngay qua Stripe"
-                      onPress={() => onOpenUrl(order.checkoutUrl || '')}
+                      title={
+                        isStripeSessionExpired(order.expiresAt)
+                          ? 'Kiểm tra trạng thái thanh toán'
+                          : 'Thanh toán ngay qua Stripe'
+                      }
+                      loading={syncingPayment}
+                      onPress={() => void onPayOrder(order)}
                     />
                   ) : (order.status === 'DELIVERED' || order.status === 'SHIPPED') &&
                     !order.customerConfirmedAt ? (

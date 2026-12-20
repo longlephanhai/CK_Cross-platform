@@ -8,6 +8,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { Order, OrderStatus } from '@/types/order.types';
 import {
   formatOrderDate,
+  isStripeSessionExpired,
   ORDER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
 } from '@/utils/order-format';
@@ -18,7 +19,7 @@ function formatExpiryRemaining(expiresAt?: string | null): string | null {
   if (!expiresAt) return null;
   const diffMs = new Date(expiresAt).getTime() - Date.now();
   if (Number.isNaN(diffMs)) return null;
-  if (diffMs <= 0) return 'Phiên thanh toán sắp hết hạn';
+  if (diffMs <= 0) return 'Phiên thanh toán đã hết hạn';
   const mins = Math.ceil(diffMs / 60_000);
   if (mins >= 60) {
     const hrs = Math.floor(mins / 60);
@@ -31,8 +32,9 @@ interface OrderCardProps {
   order: Order;
   confirming: boolean;
   reordering: boolean;
+  paying?: boolean;
   onOpenDetail: (order: Order) => void;
-  onPayNow: (url: string) => void;
+  onPayNow: (order: Order) => void;
   onConfirmDelivery: (order: Order) => void;
   onReorder: (order: Order) => void;
 }
@@ -41,6 +43,7 @@ export function OrderCard({
   order,
   confirming,
   reordering,
+  paying = false,
   onOpenDetail,
   onPayNow,
   onConfirmDelivery,
@@ -178,13 +181,36 @@ export function OrderCard({
           {order.status === 'PENDING_PAYMENT' &&
           order.paymentMethod === 'STRIPE' &&
           order.checkoutUrl ? (
-            <Pressable
-              onPress={() => onPayNow(order.checkoutUrl || '')}
-              style={[styles.quickBtn, { backgroundColor: colors.primary }]}>
-              <Text style={[styles.quickBtnText, { color: colors.primaryText }]}>
-                Thanh toán ngay
-              </Text>
-            </Pressable>
+            (() => {
+              const sessionExpired = isStripeSessionExpired(order.expiresAt);
+              return (
+                <Pressable
+                  disabled={paying}
+                  onPress={() => onPayNow(order)}
+                  style={[
+                    styles.quickBtn,
+                    sessionExpired
+                      ? {
+                          backgroundColor: colors.surfaceElevated,
+                          borderWidth: 1,
+                          borderColor: colors.border,
+                        }
+                      : { backgroundColor: colors.primary },
+                  ]}>
+                  <Text
+                    style={[
+                      styles.quickBtnText,
+                      { color: sessionExpired ? colors.text : colors.primaryText },
+                    ]}>
+                    {paying
+                      ? 'Đang kiểm tra...'
+                      : sessionExpired
+                        ? 'Kiểm tra thanh toán'
+                        : 'Thanh toán ngay'}
+                  </Text>
+                </Pressable>
+              );
+            })()
           ) : needsDeliveryConfirm ? (
             <Pressable
               disabled={confirming}
