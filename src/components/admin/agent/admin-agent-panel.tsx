@@ -61,6 +61,12 @@ const TOOL_LABELS: Record<string, string> = {
   filter_invoices_view: 'Lọc bảng hóa đơn',
   prefill_b2b_invoice_modal: 'Điền sẵn hóa đơn B2B',
   send_invoice: 'Gửi hóa đơn',
+  list_categories: 'Tra cứu danh mục',
+  filter_products_view: 'Lọc bảng sản phẩm',
+  open_product_modal: 'Mở form sản phẩm',
+  toggle_product_status: 'Đổi trạng thái SP',
+  filter_categories_view: 'Lọc bảng danh mục',
+  open_category_modal: 'Mở form danh mục',
 };
 
 function formatUiActionLabel(action: AdminAgentUiAction): string {

@@ -15,6 +15,7 @@ import { AdminConfirmDeleteModal } from '@/components/admin/confirm-delete-modal
 import { AppButton } from '@/components/ui/app-button';
 import { StatusBanner } from '@/components/ui/status-banner';
 import { Layout, Shadows } from '@/constants/theme';
+import { useAdminAgent } from '@/contexts/admin-agent-context';
 import { useTheme } from '@/hooks/use-theme';
 import { categoryApi } from '@/services/api/category.api';
 import { extractApiErrorMessage } from '@/services/api/client';
@@ -50,6 +51,7 @@ const STATUS_OPTIONS: Array<{ value: CategoryStatusFilter; label: string }> = [
 
 export default function AdminCategoriesScreen() {
   const { colors } = useTheme();
+  const { setScreenState, registerUiActionHandler } = useAdminAgent();
   const { width } = useWindowDimensions();
   const isWide = width >= Layout.desktopBreakpoint;
 
@@ -129,6 +131,66 @@ export default function AdminCategoriesScreen() {
   useEffect(() => {
     void loadCategories();
   }, [loadCategories]);
+
+  useEffect(() => {
+    setScreenState('/admin/categories', {
+      activeFilters: {
+        ...(debouncedSearch ? { search: debouncedSearch } : {}),
+        ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
+        ...(levelFilter !== 'all' ? { level: levelFilter } : {}),
+        sortBy,
+      },
+      selectedEntity:
+        formVisible && editingCategory
+          ? { type: 'category', id: editingCategory.id, label: editingCategory.name }
+          : undefined,
+    });
+  }, [debouncedSearch, editingCategory, formVisible, levelFilter, setScreenState, sortBy, statusFilter]);
+
+  useEffect(() => {
+    return registerUiActionHandler('/admin/categories', async (action) => {
+      if (action.type === 'SET_FILTERS' && action.filters) {
+        const clear = Boolean(action.filters.clear);
+        const nextSearch = clear ? '' : String(action.filters.search ?? '');
+        const nextStatus = clear
+          ? 'all'
+          : ((action.filters.status as CategoryStatusFilter | undefined) ?? 'all');
+        const nextLevel = clear
+          ? 'all'
+          : ((action.filters.level as CategoryLevelFilter | undefined) ?? 'all');
+        const nextSort = clear
+          ? 'hierarchy'
+          : ((action.filters.sortBy as CategorySortOption | undefined) ?? 'hierarchy');
+        setSearch(nextSearch);
+        setDebouncedSearch(nextSearch.trim());
+        setStatusFilter(nextStatus);
+        setLevelFilter(nextLevel);
+        setSortBy(nextSort);
+        return;
+      }
+
+      if (action.type === 'OPEN_MODAL' && action.modal === 'category_form' && action.payload) {
+        if (action.payload.mode === 'edit' && action.payload.categoryId) {
+          const id = Number(action.payload.categoryId);
+          try {
+            const detail = await categoryApi.getById(id);
+            setEditingCategory(detail);
+            setFormVisible(true);
+          } catch (error) {
+            setFeedback({ tone: 'error', text: extractApiErrorMessage(error) });
+          }
+        } else {
+          setEditingCategory(null);
+          setFormVisible(true);
+        }
+        return;
+      }
+
+      if (action.type === 'REFRESH_VIEW') {
+        await loadCategories(true);
+      }
+    });
+  }, [loadCategories, registerUiActionHandler]);
 
   const activeCount = useMemo(
     () => allCategories.filter((c) => c.isActive).length,

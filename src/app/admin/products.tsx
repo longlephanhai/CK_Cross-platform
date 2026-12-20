@@ -16,6 +16,7 @@ import { AdminProductListItem } from '@/components/admin/products/product-list-i
 import { AppButton } from '@/components/ui/app-button';
 import { StatusBanner } from '@/components/ui/status-banner';
 import { Layout, Shadows } from '@/constants/theme';
+import { useAdminAgent } from '@/contexts/admin-agent-context';
 import { useToast } from '@/contexts/toast-context';
 import { useTheme } from '@/hooks/use-theme';
 import { categoryApi } from '@/services/api/category.api';
@@ -49,6 +50,7 @@ const STATUS_OPTIONS: Array<{ value: ProductStatusFilter; label: string }> = [
 export default function AdminProductsScreen() {
   const { colors } = useTheme();
   const { showToast } = useToast();
+  const { setScreenState, registerUiActionHandler } = useAdminAgent();
   const { width } = useWindowDimensions();
   const isWide = width >= Layout.desktopBreakpoint;
 
@@ -138,6 +140,69 @@ export default function AdminProductsScreen() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    setScreenState('/admin/products', {
+      activeFilters: {
+        ...(debouncedSearch ? { search: debouncedSearch } : {}),
+        ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
+        ...(selectedCategoryId ? { categoryId: selectedCategoryId } : {}),
+        sortBy,
+      },
+      selectedEntity:
+        formVisible && editingProduct
+          ? { type: 'product', id: editingProduct.id, label: editingProduct.name }
+          : undefined,
+    });
+  }, [debouncedSearch, editingProduct, formVisible, selectedCategoryId, setScreenState, sortBy, statusFilter]);
+
+  useEffect(() => {
+    return registerUiActionHandler('/admin/products', async (action) => {
+      if (action.type === 'SET_FILTERS' && action.filters) {
+        const clear = Boolean(action.filters.clear);
+        const nextSearch = clear ? '' : String(action.filters.search ?? '');
+        const nextStatus = clear
+          ? 'all'
+          : ((action.filters.status as ProductStatusFilter | undefined) ?? 'all');
+        const nextCatId =
+          clear || action.filters.categoryId == null
+            ? null
+            : Number(action.filters.categoryId) || null;
+        const nextSort = clear
+          ? 'newest'
+          : ((action.filters.sortBy as ProductSortOption | undefined) ?? 'newest');
+        setSearch(nextSearch);
+        setDebouncedSearch(nextSearch.trim());
+        setStatusFilter(nextStatus);
+        setSelectedCategoryId(nextCatId);
+        setCategoryFilterOpen(false);
+        setSortBy(nextSort);
+        setPage(1);
+        return;
+      }
+
+      if (action.type === 'OPEN_MODAL' && action.modal === 'product_form' && action.payload) {
+        if (action.payload.mode === 'edit' && action.payload.productId) {
+          const id = Number(action.payload.productId);
+          try {
+            const detail = await productApi.getById(id);
+            setEditingProduct(detail);
+            setFormVisible(true);
+          } catch (error) {
+            setFeedback({ tone: 'error', text: extractApiErrorMessage(error) });
+          }
+        } else {
+          setEditingProduct(null);
+          setFormVisible(true);
+        }
+        return;
+      }
+
+      if (action.type === 'REFRESH_VIEW') {
+        await loadData(true);
+      }
+    });
+  }, [loadData, registerUiActionHandler]);
 
   const selectedCategoryFilter = useMemo(
     () => categories.find((c) => c.id === selectedCategoryId) ?? null,
