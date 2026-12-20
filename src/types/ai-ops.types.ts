@@ -96,3 +96,61 @@ export interface AiOpsDailyInsights {
   usedAi: boolean;
 }
 
+export type AdminAgentEntityType = 'order' | 'sku' | 'invoice' | 'product' | 'category';
+export type AdminAgentUiActionType = 'NAVIGATE' | 'SET_FILTERS' | 'OPEN_MODAL' | 'REFRESH_VIEW';
+
+export interface AdminAgentSelectedEntity {
+  type: AdminAgentEntityType;
+  id?: string | number;
+  label?: string;
+}
+
+export interface AdminAgentUiContext {
+  currentRoute?: string;
+  activeFilters?: Record<string, unknown>;
+  selectedEntity?: AdminAgentSelectedEntity;
+}
+
+export interface AdminAgentUiAction {
+  type: AdminAgentUiActionType;
+  route?: string;
+  filters?: Record<string, unknown>;
+  modal?: string;
+  payload?: Record<string, unknown>;
+}
+
+export interface AdminAgentPendingAction {
+  actionId: string;
+  toolName: string;
+  title: string;
+  summary: string;
+  confirmPrompt: string;
+  payload: Record<string, unknown>;
+}
+
+export interface AdminAgentHistoryItem {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface AdminAgentChatResponse {
+  reply: string;
+  toolsUsed: string[];
+  uiActions: AdminAgentUiAction[];
+  pendingAction?: AdminAgentPendingAction;
+  modelUsed?: string;
+}
+
+export interface AdminAgentChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: string;
+  toolsUsed?: string[];
+  uiActions?: AdminAgentUiAction[];
+  pendingAction?: AdminAgentPendingAction;
+  modelUsed?: string;
+  isError?: boolean;
+}
+
+

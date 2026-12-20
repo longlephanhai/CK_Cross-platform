@@ -1,5 +1,8 @@
 import { apiClient } from '@/services/api/client';
 import type {
+  AdminAgentChatResponse,
+  AdminAgentHistoryItem,
+  AdminAgentUiContext,
   AiOpsDailyInsights,
   AiOpsLogQuery,
   AiOpsOverview,
@@ -62,6 +65,26 @@ export const aiOpsApi = {
     );
     if (!response.data?.data) {
       throw new Error('Không thể tạo báo cáo vận hành AI.');
+    }
+    return response.data.data;
+  },
+
+  async chat(
+    message: string,
+    history: AdminAgentHistoryItem[] = [],
+    uiContext?: AdminAgentUiContext,
+  ): Promise<AdminAgentChatResponse> {
+    const response = await apiClient.post<ApiResponse<AdminAgentChatResponse>>(
+      '/admin/ai-ops/chat',
+      {
+        message,
+        history: history.slice(-10),
+        ...(uiContext ? { uiContext } : {}),
+      },
+      { timeout: 45000 },
+    );
+    if (!response.data?.data) {
+      throw new Error('Admin Agent không phản hồi.');
     }
     return response.data.data;
   },

@@ -11,7 +11,11 @@ import {
   View,
 } from 'react-native';
 
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { AdminAgentPanel } from '@/components/admin/agent/admin-agent-panel';
 import { Layout, Radii, Spacing, Typography } from '@/constants/theme';
+import { useAdminAgent } from '@/contexts/admin-agent-context';
 import { useAuth } from '@/contexts/auth-context';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -140,6 +144,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const { colors } = useTheme();
   const { user, signOut } = useAuth();
+  const { isOpen: agentOpen, toggleAgent, closeAgent } = useAdminAgent();
   const { width } = useWindowDimensions();
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -183,6 +188,34 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </View>
 
           <View style={styles.topbarRight}>
+            <Pressable
+              onPress={toggleAgent}
+              accessibilityLabel="Mở Admin Agent"
+              style={({ pressed }) => [
+                styles.agentBtn,
+                {
+                  backgroundColor: agentOpen
+                    ? colors.primary
+                    : pressed
+                      ? colors.primarySoft
+                      : colors.surfaceElevated,
+                  borderColor: agentOpen ? colors.primary : colors.border,
+                },
+              ]}>
+              <Ionicons
+                name="sparkles-outline"
+                size={16}
+                color={agentOpen ? colors.primaryText : colors.primary}
+              />
+              <Text
+                style={[
+                  styles.agentBtnText,
+                  { color: agentOpen ? colors.primaryText : colors.primary },
+                ]}>
+                Admin Agent
+              </Text>
+            </Pressable>
+
             <View style={styles.userBadge}>
               <View style={[styles.userAvatar, { backgroundColor: colors.primarySoft }]}>
                 <Ionicons name="person-outline" size={16} color={colors.primary} />
@@ -216,6 +249,21 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           <View style={styles.contentInner}>{children}</View>
         </ScrollView>
       </View>
+
+      {isDesktop && agentOpen ? (
+        <View style={[styles.desktopAgentPane, { borderLeftColor: colors.border }]}>
+          <AdminAgentPanel />
+        </View>
+      ) : null}
+
+      <Modal
+        visible={!isDesktop && agentOpen}
+        animationType="slide"
+        onRequestClose={closeAgent}>
+        <SafeAreaView style={[styles.mobileAgentWrap, { backgroundColor: colors.surface }]}>
+          <AdminAgentPanel />
+        </SafeAreaView>
+      </Modal>
 
       <Modal
         visible={!isDesktop && drawerOpen}
@@ -336,6 +384,26 @@ const styles = StyleSheet.create({
   userName: {
     ...Typography.bodyMedium,
     maxWidth: 180,
+  },
+  agentBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs + 2,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    borderRadius: Radii.sm,
+    borderWidth: 1,
+  },
+  agentBtnText: {
+    ...Typography.caption,
+    fontWeight: '700',
+  },
+  desktopAgentPane: {
+    width: 390,
+    borderLeftWidth: 1,
+  },
+  mobileAgentWrap: {
+    flex: 1,
   },
   logoutBtn: {
     flexDirection: 'row',
