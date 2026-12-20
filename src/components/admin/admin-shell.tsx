@@ -55,6 +55,12 @@ const NAV_ITEMS: NavItem[] = [
     icon: 'receipt-outline',
   },
   {
+    label: 'AI Ops',
+    href: '/admin/ai-ops' as Href,
+    matchPath: '/admin/ai-ops',
+    icon: 'sparkles-outline',
+  },
+  {
     label: 'Người dùng',
     href: '/admin/users',
     matchPath: '/admin/users',
