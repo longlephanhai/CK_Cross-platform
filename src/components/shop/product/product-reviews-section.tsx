@@ -6,8 +6,12 @@ import { AppButton } from '@/components/ui/app-button';
 import { Shadows } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { reviewApi } from '@/services/api/review.api';
-import { PaginatedProductReviewsResponse } from '@/types/review.types';
+import type {
+  PaginatedProductReviewsResponse,
+  ProductReviewAiSummary as ProductReviewAiSummaryData,
+} from '@/types/review.types';
 import { formatOrderDate } from '@/utils/order-format';
+import { ProductReviewAiSummary } from './product-review-ai-summary';
 import { productReviewsStyles as styles } from './product-reviews-section.styles';
 
 const STAR_LEVELS = [5, 4, 3, 2, 1] as const;
@@ -27,6 +31,7 @@ export function ProductReviewsSection({
   const [ratingFilter, setRatingFilter] = useState<number | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [aiSummary, setAiSummary] = useState<ProductReviewAiSummaryData | null>(null);
   const [data, setData] = useState<PaginatedProductReviewsResponse>({
     items: [],
     total: initialCount,
@@ -57,6 +62,25 @@ export function ProductReviewsSection({
   useEffect(() => {
     void loadReviews();
   }, [loadReviews]);
+
+  useEffect(() => {
+    if (data.reviewCount < 2) {
+      setAiSummary(null);
+      return;
+    }
+    let active = true;
+    void reviewApi
+      .getAiSummary(productId)
+      .then((res) => {
+        if (active) setAiSummary(res);
+      })
+      .catch(() => {
+        if (active) setAiSummary(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [productId, data.reviewCount]);
 
   const avgDisplay = data.reviewCount > 0 ? data.averageRating.toFixed(1) : '0.0';
 
@@ -124,6 +148,8 @@ export function ProductReviewsSection({
           })}
         </View>
       </View>
+
+      <ProductReviewAiSummary data={aiSummary} />
 
       {data.reviewCount > 0 ? (
         <View style={styles.filterRow}>

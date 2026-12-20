@@ -4,6 +4,7 @@ import {
   CreateProductReviewRequest,
   PaginatedProductReviewsResponse,
   ProductReview,
+  ProductReviewAiSummary,
   ProductReviewQuery,
 } from '@/types/review.types';
 
@@ -50,5 +51,21 @@ export const reviewApi = {
       `/reviews/${reviewId}`,
     );
     return response.data?.data ?? { deleted: true, id: reviewId };
+  },
+
+  async getAiSummary(productId: number): Promise<ProductReviewAiSummary> {
+    const response = await apiClient.get<ApiResponse<ProductReviewAiSummary>>(
+      `/product/${productId}/reviews/ai-summary`,
+    );
+    return (
+      response.data?.data ?? {
+        hasSummary: false,
+        summary: null,
+        pros: [],
+        cons: [],
+        reviewCount: 0,
+        source: 'none',
+      }
+    );
   },
 };

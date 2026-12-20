@@ -42,3 +42,12 @@ export interface ProductReviewQuery {
   limit?: number;
   rating?: number;
 }
+
+export interface ProductReviewAiSummary {
+  hasSummary: boolean;
+  summary: string | null;
+  pros: string[];
+  cons: string[];
+  reviewCount: number;
+  source: 'ai' | 'none';
+}
