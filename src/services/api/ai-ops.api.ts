@@ -1,5 +1,6 @@
 import { apiClient } from '@/services/api/client';
-import {
+import type {
+  AiOpsDailyInsights,
   AiOpsLogQuery,
   AiOpsOverview,
   AiOpsSetting,
@@ -50,6 +51,17 @@ export const aiOpsApi = {
     );
     if (!response.data?.data) {
       throw new Error('Không thể duyệt đơn hàng.');
+    }
+    return response.data.data;
+  },
+
+  async getDailyInsights(): Promise<AiOpsDailyInsights> {
+    const response = await apiClient.get<ApiResponse<AiOpsDailyInsights>>(
+      '/admin/ai-ops/daily-insights',
+      { timeout: 30000 },
+    );
+    if (!response.data?.data) {
+      throw new Error('Không thể tạo báo cáo vận hành AI.');
     }
     return response.data.data;
   },

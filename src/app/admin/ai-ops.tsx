@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 
+import { AiOpsInsightsCard } from '@/components/admin/ai-ops/ai-ops-insights-card';
 import { AiOpsLogCard } from '@/components/admin/ai-ops/ai-ops-log-card';
 import { AiOpsSettingsCard } from '@/components/admin/ai-ops/ai-ops-settings-card';
 import { AppButton } from '@/components/ui/app-button';
@@ -19,7 +20,8 @@ import { aiOpsApi } from '@/services/api/ai-ops.api';
 import { aiApi } from '@/services/api/ai.api';
 import { extractApiErrorMessage } from '@/services/api/client';
 import { adminAiOpsStyles as styles } from '@/styles/admin-ai-ops.styles';
-import {
+import type {
+  AiOpsDailyInsights,
   AiOpsDecision,
   AiOpsLog,
   AiOpsOverview,
@@ -49,6 +51,8 @@ export default function AdminAiOpsScreen() {
   const [loading, setLoading] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
   const [reindexing, setReindexing] = useState(false);
+  const [insights, setInsights] = useState<AiOpsDailyInsights | null>(null);
+  const [generatingInsights, setGeneratingInsights] = useState(false);
   const [approvingOrderId, setApprovingOrderId] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -77,6 +81,9 @@ export default function AdminAiOpsScreen() {
         }),
       ]);
       setOverview(overviewRes);
+      if (overviewRes.settings.lastDailyInsights) {
+        setInsights((prev) => prev ?? overviewRes.settings.lastDailyInsights ?? null);
+      }
       setLogs(logsRes.items);
       setTotalPages(logsRes.totalPages);
     } catch (error) {
@@ -120,6 +127,19 @@ export default function AdminAiOpsScreen() {
       setErrorMsg(extractApiErrorMessage(error));
     } finally {
       setReindexing(false);
+    }
+  };
+
+  const handleGenerateInsights = async () => {
+    setGeneratingInsights(true);
+    setErrorMsg(null);
+    try {
+      const res = await aiOpsApi.getDailyInsights();
+      setInsights(res);
+    } catch (error) {
+      setErrorMsg(extractApiErrorMessage(error));
+    } finally {
+      setGeneratingInsights(false);
     }
   };
 
@@ -203,6 +223,12 @@ export default function AdminAiOpsScreen() {
           </Text>
         </View>
       </View>
+
+      <AiOpsInsightsCard
+        insights={insights}
+        loading={generatingInsights}
+        onGenerate={handleGenerateInsights}
+      />
 
       <AiOpsSettingsCard
         settings={overview?.settings ?? null}

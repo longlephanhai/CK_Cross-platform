@@ -14,6 +14,7 @@ export interface AiOpsSetting {
   maxOrdersPerHour: number;
   flagCodHighValue: boolean;
   codHighValueThreshold: number;
+  lastDailyInsights?: AiOpsDailyInsights | null;
   updatedAt: string;
 }
 
@@ -67,5 +68,31 @@ export interface PaginatedAiOpsLogs {
 export interface ApproveFlaggedOrderResult {
   order: Order;
   log: AiOpsLog | null;
+}
+
+export interface AiOpsRestockSuggestion {
+  sku: string;
+  productName: string;
+  variantName: string;
+  soldLast14Days: number;
+  availableQty: number;
+  reservedQty: number;
+  lowStockThreshold: number;
+  suggestedRestockQty: number;
+  reason: string;
+}
+
+export interface AiOpsDailyInsights {
+  generatedAt: string;
+  todayOrdersCount: number;
+  todayRevenue: number;
+  last14DaysOrdersCount: number;
+  last14DaysRevenue: number;
+  currency: string;
+  flaggedOpenCount: number;
+  executiveSummary: string;
+  actionItems: string[];
+  restockSuggestions: AiOpsRestockSuggestion[];
+  usedAi: boolean;
 }
 
