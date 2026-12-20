@@ -149,6 +149,7 @@ export interface AdminAgentChatMessage {
   toolsUsed?: string[];
   uiActions?: AdminAgentUiAction[];
   pendingAction?: AdminAgentPendingAction;
+  actionState?: 'pending' | 'confirmed' | 'cancelled';
   modelUsed?: string;
   isError?: boolean;
 }

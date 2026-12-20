@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -14,6 +14,7 @@ import { AdminOrderDetailModal } from '@/components/admin/orders/admin-order-det
 import { AppButton } from '@/components/ui/app-button';
 import { StatusBanner } from '@/components/ui/status-banner';
 import { Layout, Shadows } from '@/constants/theme';
+import { useAdminAgent } from '@/contexts/admin-agent-context';
 import { useTheme } from '@/hooks/use-theme';
 import { extractApiErrorMessage } from '@/services/api/client';
 import { orderApi } from '@/services/api/order.api';
@@ -42,6 +43,7 @@ const STATUS_TABS: Array<{ label: string; value?: OrderStatus }> = [
 
 export default function AdminOrdersScreen() {
   const { colors } = useTheme();
+  const { setScreenState, registerUiActionHandler } = useAdminAgent();
   const { width } = useWindowDimensions();
   const isWide = width >= Layout.desktopBreakpoint;
 
@@ -62,6 +64,11 @@ export default function AdminOrdersScreen() {
   const [payments, setPayments] = useState<PaymentTransaction[]>([]);
   const [loadingPayments, setLoadingPayments] = useState(false);
   const [mutating, setMutating] = useState(false);
+
+  const ordersRef = useRef<Order[]>([]);
+  const selectedOrderRef = useRef<Order | null>(null);
+  ordersRef.current = orders;
+  selectedOrderRef.current = selectedOrder;
 
   useEffect(() => {
     const trimmed = search.trim();
@@ -96,7 +103,7 @@ export default function AdminOrdersScreen() {
     void loadOrders();
   }, [loadOrders]);
 
-  const openOrderDetail = async (order: Order) => {
+  const openOrderDetail = useCallback(async (order: Order) => {
     setSelectedOrder(order);
     setPayments([]);
     setLoadingPayments(true);
@@ -107,7 +114,68 @@ export default function AdminOrdersScreen() {
     } finally {
       setLoadingPayments(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    setScreenState('/admin/orders', {
+      activeFilters: {
+        ...(statusFilter ? { status: statusFilter } : {}),
+        ...(debouncedSearch ? { search: debouncedSearch } : {}),
+      },
+      selectedEntity: selectedOrder
+        ? { type: 'order', id: selectedOrder.id, label: selectedOrder.orderNumber }
+        : undefined,
+    });
+  }, [debouncedSearch, selectedOrder, setScreenState, statusFilter]);
+
+  useEffect(() => {
+    return registerUiActionHandler('/admin/orders', async (action) => {
+      if (action.type === 'SET_FILTERS' && action.filters) {
+        const clear = Boolean(action.filters.clear);
+        const nextStatus = clear ? undefined : (action.filters.status as OrderStatus | undefined);
+        const nextSearch = clear ? '' : String(action.filters.search ?? '');
+        setStatusFilter(nextStatus);
+        setSearch(nextSearch);
+        setDebouncedSearch(nextSearch.trim());
+        setPage(1);
+        return;
+      }
+
+      if (action.type === 'OPEN_MODAL' && action.modal === 'order_detail' && action.payload) {
+        const orderId = Number(action.payload.orderId);
+        const orderNumber =
+          typeof action.payload.orderNumber === 'string' ? action.payload.orderNumber : '';
+        let target = ordersRef.current.find((item) => item.id === orderId);
+        if (!target) {
+          const res = await orderApi.adminGetAll({
+            page: 1,
+            limit: PAGE_LIMIT,
+            search: orderNumber || String(orderId),
+          });
+          target = res.items.find((item) => item.id === orderId) ?? res.items[0];
+        }
+        if (target) {
+          await openOrderDetail(target);
+        }
+        return;
+      }
+
+      if (action.type === 'REFRESH_VIEW') {
+        await loadOrders();
+        const currentSelected = selectedOrderRef.current;
+        if (currentSelected) {
+          const res = await orderApi
+            .adminGetAll({ page: 1, limit: PAGE_LIMIT, search: currentSelected.orderNumber })
+            .catch(() => null);
+          const refreshed = res?.items.find((item) => item.id === currentSelected.id);
+          if (refreshed) {
+            setSelectedOrder(refreshed);
+            setPayments(await paymentApi.getByOrderId(refreshed.id).catch(() => []));
+          }
+        }
+      }
+    });
+  }, [loadOrders, openOrderDetail, registerUiActionHandler]);
 
   const handleUpdateStatus = async (
     nextStatus: OrderStatus,

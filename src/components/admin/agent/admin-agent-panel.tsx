@@ -19,9 +19,9 @@ import { adminAgentPanelStyles as styles } from './admin-agent-panel.styles';
 
 const QUICK_PROMPTS = [
   'Tình hình đơn hàng & AI Ops hôm nay?',
-  'Có đơn nào đang bị AI gắn cờ không?',
+  'Lọc các đơn đang bị AI gắn cờ',
+  'Lọc đơn hàng chờ xác nhận',
   'Liệt kê các SKU sắp hết hàng',
-  'Mở trang đơn hàng giúp tôi',
 ];
 
 const ROUTE_LABELS: Record<string, string> = {
@@ -46,6 +46,13 @@ const TOOL_LABELS: Record<string, string> = {
   list_invoices: 'Tra cứu hóa đơn',
   list_products: 'Tra cứu sản phẩm',
   dashboard_navigate: 'Điều hướng UI',
+  filter_orders_view: 'Lọc bảng đơn hàng',
+  open_order_detail_modal: 'Mở chi tiết đơn',
+  filter_ai_ops_logs_view: 'Lọc log AI Ops',
+  approve_flagged_order: 'Duyệt đơn gắn cờ',
+  update_order_status: 'Đổi trạng thái đơn',
+  update_ai_ops_settings: 'Cấu hình Auto-Pilot',
+  reindex_rag: 'Đồng bộ RAG',
 };
 
 function formatUiActionLabel(action: AdminAgentUiAction): string {
@@ -66,7 +73,17 @@ function formatUiActionLabel(action: AdminAgentUiAction): string {
 
 export function AdminAgentPanel() {
   const { colors } = useTheme();
-  const { closeAgent, messages, sending, uiContext, sendMessage, clearMessages } = useAdminAgent();
+  const {
+    closeAgent,
+    messages,
+    sending,
+    confirmingActionId,
+    uiContext,
+    sendMessage,
+    confirmPendingAction,
+    dismissPendingAction,
+    clearMessages,
+  } = useAdminAgent();
   const [inputText, setInputText] = useState('');
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
@@ -199,6 +216,81 @@ export function AdminAgentPanel() {
                   ) : (
                     <AiChatMarkdown content={msg.content} colors={colors} />
                   )}
+
+                  {!isUser && msg.pendingAction ? (
+                    <View
+                      style={[
+                        styles.actionCard,
+                        { backgroundColor: colors.surface, borderColor: colors.warning },
+                      ]}>
+                      <View style={styles.actionCardHeader}>
+                        <Ionicons name="shield-checkmark-outline" size={15} color={colors.warning} />
+                        <Text style={[styles.actionCardTitle, { color: colors.text }]}>
+                          {msg.pendingAction.title}
+                        </Text>
+                      </View>
+                      <Text style={[styles.actionCardSummary, { color: colors.textSecondary }]}>
+                        {msg.pendingAction.summary}
+                      </Text>
+                      {msg.actionState === 'confirmed' ? (
+                        <View style={[styles.badge, { backgroundColor: colors.successSoft, alignSelf: 'flex-start' }]}>
+                          <Ionicons name="checkmark-circle" size={12} color={colors.success} />
+                          <Text style={[styles.badgeText, { color: colors.success }]}>
+                            Đã xác nhận thực thi
+                          </Text>
+                        </View>
+                      ) : msg.actionState === 'cancelled' ? (
+                        <View style={[styles.badge, { backgroundColor: colors.surfaceElevated, alignSelf: 'flex-start' }]}>
+                          <Ionicons name="close-circle-outline" size={12} color={colors.textMuted} />
+                          <Text style={[styles.badgeText, { color: colors.textMuted }]}>
+                            Đã hủy thao tác
+                          </Text>
+                        </View>
+                      ) : (
+                        <>
+                          <Text style={[styles.actionCardPrompt, { color: colors.warning }]}>
+                            {msg.pendingAction.confirmPrompt}
+                          </Text>
+                          <View style={styles.actionCardBtns}>
+                            <Pressable
+                              disabled={Boolean(confirmingActionId) || sending}
+                              onPress={() => void confirmPendingAction(msg.id, msg.pendingAction!)}
+                              style={[
+                                styles.actionBtn,
+                                {
+                                  backgroundColor: colors.primary,
+                                  borderColor: colors.primary,
+                                  opacity: confirmingActionId ? 0.7 : 1,
+                                },
+                              ]}>
+                              {confirmingActionId === msg.pendingAction.actionId ? (
+                                <ActivityIndicator size="small" color={colors.primaryText} />
+                              ) : (
+                                <Ionicons name="checkmark" size={14} color={colors.primaryText} />
+                              )}
+                              <Text style={[styles.actionBtnText, { color: colors.primaryText }]}>
+                                Xác nhận thực thi
+                              </Text>
+                            </Pressable>
+                            <Pressable
+                              disabled={Boolean(confirmingActionId)}
+                              onPress={() => dismissPendingAction(msg.id)}
+                              style={[
+                                styles.actionBtn,
+                                {
+                                  backgroundColor: colors.surfaceElevated,
+                                  borderColor: colors.border,
+                                },
+                              ]}>
+                              <Text style={[styles.actionBtnText, { color: colors.textSecondary }]}>
+                                Hủy
+                              </Text>
+                            </Pressable>
+                          </View>
+                        </>
+                      )}
+                    </View>
+                  ) : null}
 
                   {!isUser &&
                   ((msg.toolsUsed && msg.toolsUsed.length > 0) ||

@@ -15,6 +15,7 @@ import { AiOpsSettingsCard } from '@/components/admin/ai-ops/ai-ops-settings-car
 import { AppButton } from '@/components/ui/app-button';
 import { StatusBanner } from '@/components/ui/status-banner';
 import { Shadows } from '@/constants/theme';
+import { useAdminAgent } from '@/contexts/admin-agent-context';
 import { useTheme } from '@/hooks/use-theme';
 import { aiOpsApi } from '@/services/api/ai-ops.api';
 import { aiApi } from '@/services/api/ai.api';
@@ -40,6 +41,7 @@ const DECISION_TABS: Array<{ label: string; value?: AiOpsDecision }> = [
 
 export default function AdminAiOpsScreen() {
   const { colors } = useTheme();
+  const { setScreenState, registerUiActionHandler } = useAdminAgent();
 
   const [overview, setOverview] = useState<AiOpsOverview | null>(null);
   const [logs, setLogs] = useState<AiOpsLog[]>([]);
@@ -96,6 +98,36 @@ export default function AdminAiOpsScreen() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    setScreenState('/admin/ai-ops', {
+      activeFilters: {
+        ...(decisionFilter ? { decision: decisionFilter } : {}),
+        ...(debouncedSearch ? { search: debouncedSearch } : {}),
+      },
+    });
+  }, [debouncedSearch, decisionFilter, setScreenState]);
+
+  useEffect(() => {
+    return registerUiActionHandler('/admin/ai-ops', async (action) => {
+      if (action.type === 'SET_FILTERS' && action.filters) {
+        const clear = Boolean(action.filters.clear);
+        const nextDecision = clear
+          ? undefined
+          : (action.filters.decision as AiOpsDecision | undefined);
+        const nextSearch = clear ? '' : String(action.filters.search ?? '');
+        setDecisionFilter(nextDecision);
+        setSearchText(nextSearch);
+        setDebouncedSearch(nextSearch.trim());
+        setPage(1);
+        return;
+      }
+
+      if (action.type === 'REFRESH_VIEW') {
+        await loadData();
+      }
+    });
+  }, [loadData, registerUiActionHandler]);
 
   const handleSaveSettings = async (payload: UpdateAiOpsSettingsPayload) => {
     setSavingSettings(true);

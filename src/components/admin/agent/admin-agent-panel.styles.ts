@@ -138,6 +138,51 @@ export const adminAgentPanelStyles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: '600',
   },
+  actionCard: {
+    marginTop: Spacing.xs,
+    padding: Spacing.sm + 2,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    gap: Spacing.xs,
+  },
+  actionCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  actionCardTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    flex: 1,
+  },
+  actionCardSummary: {
+    fontSize: 12.5,
+    lineHeight: 18,
+  },
+  actionCardPrompt: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  actionCardBtns: {
+    flexDirection: 'row',
+    gap: Spacing.xs,
+    marginTop: 4,
+  },
+  actionBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: Radii.sm,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 6,
+  },
+  actionBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
   typingRow: {
     flexDirection: 'row',
     alignItems: 'center',

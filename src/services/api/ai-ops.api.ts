@@ -2,6 +2,7 @@ import { apiClient } from '@/services/api/client';
 import type {
   AdminAgentChatResponse,
   AdminAgentHistoryItem,
+  AdminAgentPendingAction,
   AdminAgentUiContext,
   AiOpsDailyInsights,
   AiOpsLogQuery,
@@ -85,6 +86,25 @@ export const aiOpsApi = {
     );
     if (!response.data?.data) {
       throw new Error('Admin Agent không phản hồi.');
+    }
+    return response.data.data;
+  },
+
+  async confirmAgentAction(
+    pendingAction: Pick<AdminAgentPendingAction, 'toolName' | 'payload'>,
+    uiContext?: AdminAgentUiContext,
+  ): Promise<AdminAgentChatResponse> {
+    const response = await apiClient.post<ApiResponse<AdminAgentChatResponse>>(
+      '/admin/ai-ops/chat/confirm',
+      {
+        toolName: pendingAction.toolName,
+        payload: pendingAction.payload,
+        ...(uiContext ? { uiContext } : {}),
+      },
+      { timeout: 30000 },
+    );
+    if (!response.data?.data) {
+      throw new Error('Không thể thực thi thao tác đã xác nhận.');
     }
     return response.data.data;
   },

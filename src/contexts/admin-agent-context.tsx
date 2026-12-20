@@ -14,6 +14,7 @@ import { extractApiErrorMessage } from '@/services/api/client';
 import type {
   AdminAgentChatMessage,
   AdminAgentHistoryItem,
+  AdminAgentPendingAction,
   AdminAgentSelectedEntity,
   AdminAgentUiAction,
   AdminAgentUiContext,
@@ -39,6 +40,7 @@ interface AdminAgentContextValue {
   toggleAgent: () => void;
   messages: AdminAgentChatMessage[];
   sending: boolean;
+  confirmingActionId: string | null;
   uiContext: AdminAgentUiContext;
   setScreenState: (
     route: string,
@@ -49,6 +51,8 @@ interface AdminAgentContextValue {
   ) => void;
   registerUiActionHandler: (route: string, handler: AdminUiActionHandler) => () => void;
   sendMessage: (rawText?: string) => Promise<void>;
+  confirmPendingAction: (messageId: string, pendingAction: AdminAgentPendingAction) => Promise<void>;
+  dismissPendingAction: (messageId: string) => void;
   clearMessages: () => void;
 }
 
@@ -61,6 +65,7 @@ export function AdminAgentProvider({ children }: { children: React.ReactNode }) 
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<AdminAgentChatMessage[]>([]);
   const [sending, setSending] = useState(false);
+  const [confirmingActionId, setConfirmingActionId] = useState<string | null>(null);
   const [screenState, setScreenStateMap] = useState<{
     route?: string;
     activeFilters?: Record<string, unknown>;
@@ -196,6 +201,7 @@ export function AdminAgentProvider({ children }: { children: React.ReactNode }) 
           toolsUsed: result.toolsUsed ?? [],
           uiActions: result.uiActions ?? [],
           pendingAction: result.pendingAction,
+          actionState: result.pendingAction ? 'pending' : undefined,
           modelUsed: result.modelUsed,
         };
 
@@ -218,6 +224,54 @@ export function AdminAgentProvider({ children }: { children: React.ReactNode }) 
     [executeUiActions, messages, sending, uiContext],
   );
 
+  const confirmPendingAction = useCallback(
+    async (messageId: string, pendingAction: AdminAgentPendingAction) => {
+      if (confirmingActionId || sending) return;
+      setConfirmingActionId(pendingAction.actionId);
+
+      try {
+        const result = await aiOpsApi.confirmAgentAction(pendingAction, uiContext);
+        if (Array.isArray(result.uiActions) && result.uiActions.length > 0) {
+          executeUiActions(result.uiActions);
+        }
+
+        setMessages((prev) => [
+          ...prev.map((m) =>
+            m.id === messageId ? { ...m, actionState: 'confirmed' as const } : m,
+          ),
+          {
+            id: `admin-confirm-${Date.now()}`,
+            role: 'assistant',
+            content: result.reply,
+            createdAt: new Date().toISOString(),
+            toolsUsed: result.toolsUsed ?? [],
+            uiActions: result.uiActions ?? [],
+          },
+        ]);
+      } catch (error) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `admin-confirm-err-${Date.now()}`,
+            role: 'assistant',
+            content: extractApiErrorMessage(error),
+            createdAt: new Date().toISOString(),
+            isError: true,
+          },
+        ]);
+      } finally {
+        setConfirmingActionId(null);
+      }
+    },
+    [confirmingActionId, executeUiActions, sending, uiContext],
+  );
+
+  const dismissPendingAction = useCallback((messageId: string) => {
+    setMessages((prev) =>
+      prev.map((m) => (m.id === messageId ? { ...m, actionState: 'cancelled' as const } : m)),
+    );
+  }, []);
+
   const clearMessages = useCallback(() => {
     setMessages([]);
   }, []);
@@ -234,15 +288,21 @@ export function AdminAgentProvider({ children }: { children: React.ReactNode }) 
       toggleAgent,
       messages,
       sending,
+      confirmingActionId,
       uiContext,
       setScreenState,
       registerUiActionHandler,
       sendMessage,
+      confirmPendingAction,
+      dismissPendingAction,
       clearMessages,
     }),
     [
       clearMessages,
       closeAgent,
+      confirmPendingAction,
+      confirmingActionId,
+      dismissPendingAction,
       isOpen,
       messages,
       openAgent,
