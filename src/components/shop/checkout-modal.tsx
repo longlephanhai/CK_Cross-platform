@@ -92,6 +92,24 @@ function buildMobileAppReturnUrl(path: string): string {
   return Linking.createURL(normalizedPath);
 }
 
+export function buildStripeRedirectUrls(): { successUrl: string; cancelUrl: string } {
+  const apiBaseUrl = getDefaultApiBaseUrl();
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    return {
+      successUrl: `${window.location.origin}/orders?session_id={CHECKOUT_SESSION_ID}`,
+      cancelUrl: `${window.location.origin}/cart`,
+    };
+  }
+  return {
+    successUrl: `${apiBaseUrl}/webhook/stripe/success?session_id={CHECKOUT_SESSION_ID}&appUrl=${encodeURIComponent(
+      buildMobileAppReturnUrl('/orders'),
+    )}`,
+    cancelUrl: `${apiBaseUrl}/webhook/stripe/cancel?appUrl=${encodeURIComponent(
+      buildMobileAppReturnUrl('/cart'),
+    )}`,
+  };
+}
+
 export async function openExternalCheckoutUrl(url: string): Promise<void> {
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
     const opened = window.open(url, '_blank', 'noopener,noreferrer');
@@ -245,21 +263,7 @@ export function CheckoutModal({
     setErrorMsg(null);
 
     try {
-      const apiBaseUrl = getDefaultApiBaseUrl();
-      const redirectUrls =
-        Platform.OS === 'web' && typeof window !== 'undefined'
-          ? {
-              successUrl: `${window.location.origin}/orders`,
-              cancelUrl: `${window.location.origin}/cart`,
-            }
-          : {
-              successUrl: `${apiBaseUrl}/webhook/stripe/success?appUrl=${encodeURIComponent(
-                buildMobileAppReturnUrl('/orders'),
-              )}`,
-              cancelUrl: `${apiBaseUrl}/webhook/stripe/cancel?appUrl=${encodeURIComponent(
-                buildMobileAppReturnUrl('/cart'),
-              )}`,
-            };
+      const redirectUrls = buildStripeRedirectUrls();
 
       const order = await orderApi.checkout(
         {
@@ -286,6 +290,11 @@ export function CheckoutModal({
 
       if (order.paymentMethod === 'STRIPE' && order.checkoutUrl) {
         await openExternalCheckoutUrl(order.checkoutUrl);
+        const synced = await orderApi.syncPayment(order.id).catch(() => null);
+        if (synced && synced.status !== order.status) {
+          setCreatedOrder(synced);
+          await onCompleted(synced);
+        }
       }
     } catch (error) {
       setErrorMsg(extractApiErrorMessage(error));

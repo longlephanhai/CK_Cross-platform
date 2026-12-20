@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -42,11 +42,27 @@ export default function ShopCartScreen() {
     clearCart,
   } = useShop();
   const router = useRouter();
+  const { openCheckout } = useLocalSearchParams<{ openCheckout?: string }>();
   const insets = useSafeAreaInsets();
 
   const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [checkoutModalVisible, setCheckoutModalVisible] = useState(false);
+
+  useEffect(() => {
+    if (openCheckout !== '1' || cartLoading || cartCount === 0) return;
+    if (!isAuthenticated) {
+      router.replace('/(shop)/cart' as never);
+      router.push('/(auth)/login');
+      return;
+    }
+    if (!cartHasIssues) {
+      setActionError(null);
+      setCheckoutNotice(null);
+      setCheckoutModalVisible(true);
+    }
+    router.replace('/(shop)/cart' as never);
+  }, [openCheckout, cartLoading, cartCount, isAuthenticated, cartHasIssues, router]);
 
   const defaultEmail = profile?.email || user?.email || '';
   const defaultName =

@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import React from 'react';
-import { Platform } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { FloatingAiChat } from '@/components/shop/ai-chat/floating-ai-chat';
 import { useShop } from '@/contexts/shop-context';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -16,7 +17,8 @@ export default function ShopLayout() {
   const tabBarHeight = 58 + bottomPadding;
 
   return (
-    <Tabs
+    <View style={{ flex: 1 }}>
+      <Tabs
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.primary,
@@ -142,6 +144,8 @@ export default function ShopLayout() {
           tabBarStyle: { display: 'none' },
         }}
       />
-    </Tabs>
+      </Tabs>
+      <FloatingAiChat />
+    </View>
   );
 }
