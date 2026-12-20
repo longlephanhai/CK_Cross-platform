@@ -30,10 +30,18 @@ export interface SkuOption {
 
 export type InventoryActionMode = 'inbound' | 'adjust';
 
+export interface InventoryActionPrefill {
+  sku?: string;
+  quantity?: number;
+  lowStockThreshold?: number;
+  note?: string;
+}
+
 interface InventoryActionModalProps {
   visible: boolean;
   mode: InventoryActionMode;
   targetItem: InventoryItem | null;
+  prefill?: InventoryActionPrefill | null;
   skuOptions: SkuOption[];
   onClose: () => void;
   onInbound: (payload: InboundStockRequest) => Promise<void>;
@@ -44,6 +52,7 @@ export function InventoryActionModal({
   visible,
   mode,
   targetItem,
+  prefill,
   skuOptions,
   onClose,
   onInbound,
@@ -69,17 +78,27 @@ export function InventoryActionModal({
 
   useEffect(() => {
     if (!visible) return;
-    setSku(targetItem?.sku ?? '');
-    setQuantityText(isInbound ? '10' : '');
-    setThresholdText(String(targetItem?.lowStockThreshold ?? 5));
+    setSku(targetItem?.sku ?? prefill?.sku ?? '');
+    setQuantityText(
+      typeof prefill?.quantity === 'number'
+        ? String(prefill.quantity)
+        : isInbound
+          ? '10'
+          : '',
+    );
+    setThresholdText(
+      typeof prefill?.lowStockThreshold === 'number'
+        ? String(prefill.lowStockThreshold)
+        : String(targetItem?.lowStockThreshold ?? 5),
+    );
     setReferenceId('');
-    setNote('');
+    setNote(prefill?.note ?? '');
     setPickerOpen(false);
     setPickerSearch('');
     setSkuError(undefined);
     setQtyError(undefined);
     setApiError(null);
-  }, [visible, targetItem, isInbound]);
+  }, [visible, targetItem, prefill, isInbound]);
 
   const filteredSkuOptions = useMemo(() => {
     const q = pickerSearch.trim().toLowerCase();

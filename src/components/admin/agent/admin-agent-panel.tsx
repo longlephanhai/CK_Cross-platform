@@ -53,6 +53,14 @@ const TOOL_LABELS: Record<string, string> = {
   update_order_status: 'Đổi trạng thái đơn',
   update_ai_ops_settings: 'Cấu hình Auto-Pilot',
   reindex_rag: 'Đồng bộ RAG',
+  filter_inventory_view: 'Lọc bảng tồn kho',
+  open_inventory_movements_modal: 'Mở lịch sử kho SKU',
+  open_inventory_action_modal: 'Mở phiếu nhập/điều chỉnh',
+  inbound_stock: 'Nhập kho',
+  adjust_stock: 'Điều chỉnh kho',
+  filter_invoices_view: 'Lọc bảng hóa đơn',
+  prefill_b2b_invoice_modal: 'Điền sẵn hóa đơn B2B',
+  send_invoice: 'Gửi hóa đơn',
 };
 
 function formatUiActionLabel(action: AdminAgentUiAction): string {

@@ -17,6 +17,7 @@ import { AppButton } from '@/components/ui/app-button';
 import { AppInput } from '@/components/ui/app-input';
 import { StatusBanner } from '@/components/ui/status-banner';
 import { Layout, Radii, Shadows, Spacing } from '@/constants/theme';
+import { useAdminAgent } from '@/contexts/admin-agent-context';
 import { useToast } from '@/contexts/toast-context';
 import { useTheme } from '@/hooks/use-theme';
 import { extractApiErrorMessage } from '@/services/api/client';
@@ -50,6 +51,7 @@ function getInvoiceStatusLabel(status?: string): string {
 export default function AdminInvoicesScreen() {
   const { colors } = useTheme();
   const { showToast } = useToast();
+  const { setScreenState, registerUiActionHandler } = useAdminAgent();
   const { width } = useWindowDimensions();
   const isWide = width >= Layout.desktopBreakpoint;
 
@@ -110,6 +112,65 @@ export default function AdminInvoicesScreen() {
   useEffect(() => {
     void loadInvoices();
   }, [loadInvoices]);
+
+  useEffect(() => {
+    setScreenState('/admin/invoices', {
+      activeFilters: {
+        ...(statusFilter ? { status: statusFilter } : {}),
+        ...(debouncedSearch ? { search: debouncedSearch } : {}),
+      },
+    });
+  }, [debouncedSearch, setScreenState, statusFilter]);
+
+  useEffect(() => {
+    return registerUiActionHandler('/admin/invoices', async (action) => {
+      if (action.type === 'SET_FILTERS' && action.filters) {
+        const clear = Boolean(action.filters.clear);
+        const nextStatus = clear
+          ? undefined
+          : (action.filters.status as InvoiceStatus | undefined);
+        const nextSearch = clear ? '' : String(action.filters.search ?? '');
+        setStatusFilter(nextStatus);
+        setSearch(nextSearch);
+        setDebouncedSearch(nextSearch.trim());
+        setPage(1);
+        return;
+      }
+
+      if (action.type === 'OPEN_MODAL' && action.modal === 'b2b_invoice_create' && action.payload) {
+        setClientName(
+          typeof action.payload.clientName === 'string' ? action.payload.clientName : '',
+        );
+        setClientEmail(
+          typeof action.payload.clientEmail === 'string' ? action.payload.clientEmail : '',
+        );
+        setClientAddress(
+          typeof action.payload.clientAddress === 'string' ? action.payload.clientAddress : '',
+        );
+        setItemName(
+          typeof action.payload.itemName === 'string' ? action.payload.itemName : '',
+        );
+        setItemQty(
+          typeof action.payload.quantity === 'number' ? String(action.payload.quantity) : '1',
+        );
+        setItemUnitPrice(
+          typeof action.payload.unitPrice === 'number'
+            ? String(action.payload.unitPrice)
+            : '100',
+        );
+        setItemVatRate(
+          typeof action.payload.vatRate === 'number' ? String(action.payload.vatRate) : '10',
+        );
+        setCreateError(null);
+        setCreateVisible(true);
+        return;
+      }
+
+      if (action.type === 'REFRESH_VIEW') {
+        await loadInvoices();
+      }
+    });
+  }, [loadInvoices, registerUiActionHandler]);
 
   const handleSendInvoice = async (invoice: Invoice) => {
     setSendingId(invoice.id);

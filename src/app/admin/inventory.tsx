@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -13,12 +13,14 @@ import {
 import {
   InventoryActionModal,
   InventoryActionMode,
+  InventoryActionPrefill,
   SkuOption,
 } from '@/components/admin/inventory-action-modal';
 import { InventoryMovementsModal } from '@/components/admin/inventory-movements-modal';
 import { AppButton } from '@/components/ui/app-button';
 import { StatusBanner } from '@/components/ui/status-banner';
 import { Layout, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
+import { useAdminAgent } from '@/contexts/admin-agent-context';
 import { useTheme } from '@/hooks/use-theme';
 import { extractApiErrorMessage } from '@/services/api/client';
 import { inventoryApi } from '@/services/api/inventory.api';
@@ -33,6 +35,7 @@ const PAGE_LIMIT = 15;
 
 export default function AdminInventoryScreen() {
   const { colors } = useTheme();
+  const { setScreenState, registerUiActionHandler } = useAdminAgent();
   const { width } = useWindowDimensions();
   const isWide = width >= Layout.desktopBreakpoint;
 
@@ -56,8 +59,11 @@ export default function AdminInventoryScreen() {
   const [actionModalVisible, setActionModalVisible] = useState(false);
   const [actionMode, setActionMode] = useState<InventoryActionMode>('inbound');
   const [actionTarget, setActionTarget] = useState<InventoryItem | null>(null);
+  const [actionPrefill, setActionPrefill] = useState<InventoryActionPrefill | null>(null);
 
   const [movementsItem, setMovementsItem] = useState<InventoryItem | null>(null);
+  const itemsRef = useRef<InventoryItem[]>([]);
+  itemsRef.current = items;
 
   useEffect(() => {
     const trimmed = search.trim();
@@ -123,6 +129,75 @@ export default function AdminInventoryScreen() {
     void loadInventory();
   }, [loadInventory]);
 
+  useEffect(() => {
+    const activeSku = movementsItem?.sku ?? actionTarget?.sku ?? actionPrefill?.sku;
+    setScreenState('/admin/inventory', {
+      activeFilters: {
+        ...(debouncedSearch ? { search: debouncedSearch } : {}),
+        ...(lowStockOnly ? { lowStockOnly: true } : {}),
+      },
+      selectedEntity: activeSku ? { type: 'sku', id: activeSku, label: activeSku } : undefined,
+    });
+  }, [actionPrefill?.sku, actionTarget?.sku, debouncedSearch, lowStockOnly, movementsItem?.sku, setScreenState]);
+
+  useEffect(() => {
+    return registerUiActionHandler('/admin/inventory', async (action) => {
+      if (action.type === 'SET_FILTERS' && action.filters) {
+        const clear = Boolean(action.filters.clear);
+        const nextSearch = clear ? '' : String(action.filters.search ?? '');
+        const nextLowStock = clear ? false : Boolean(action.filters.lowStockOnly);
+        setSearch(nextSearch);
+        setDebouncedSearch(nextSearch.trim());
+        setLowStockOnly(nextLowStock);
+        setPage(1);
+        return;
+      }
+
+      if (action.type === 'OPEN_MODAL' && action.payload) {
+        if (action.modal === 'inventory_movements') {
+          const sku = typeof action.payload.sku === 'string' ? action.payload.sku.trim() : '';
+          if (!sku) return;
+          let target = itemsRef.current.find((i) => i.sku === sku);
+          if (!target) {
+            target = await inventoryApi.getBySku(sku).catch(() => undefined);
+          }
+          if (target) {
+            setMovementsItem(target);
+          }
+          return;
+        }
+
+        if (action.modal === 'inventory_action') {
+          const mode: InventoryActionMode =
+            action.payload.mode === 'adjust' ? 'adjust' : 'inbound';
+          const sku = typeof action.payload.sku === 'string' ? action.payload.sku.trim() : '';
+          const matched = sku
+            ? itemsRef.current.find((i) => i.sku === sku) ??
+              (await inventoryApi.getBySku(sku).catch(() => null))
+            : null;
+          setActionMode(mode);
+          setActionTarget(matched);
+          setActionPrefill({
+            ...(sku ? { sku } : {}),
+            ...(typeof action.payload.quantity === 'number'
+              ? { quantity: action.payload.quantity }
+              : {}),
+            ...(typeof action.payload.lowStockThreshold === 'number'
+              ? { lowStockThreshold: action.payload.lowStockThreshold }
+              : {}),
+            ...(typeof action.payload.note === 'string' ? { note: action.payload.note } : {}),
+          });
+          setActionModalVisible(true);
+          return;
+        }
+      }
+
+      if (action.type === 'REFRESH_VIEW') {
+        await loadInventory(true);
+      }
+    });
+  }, [loadInventory, registerUiActionHandler]);
+
   const skuMetaMap = useMemo(() => {
     const map = new Map<string, SkuOption>();
     for (const opt of skuOptions) {
@@ -139,12 +214,14 @@ export default function AdminInventoryScreen() {
   const openInboundModal = (target: InventoryItem | null = null) => {
     setActionMode('inbound');
     setActionTarget(target);
+    setActionPrefill(null);
     setActionModalVisible(true);
   };
 
   const openAdjustModal = (target: InventoryItem) => {
     setActionMode('adjust');
     setActionTarget(target);
+    setActionPrefill(null);
     setActionModalVisible(true);
   };
 
@@ -587,8 +664,12 @@ export default function AdminInventoryScreen() {
         visible={actionModalVisible}
         mode={actionMode}
         targetItem={actionTarget}
+        prefill={actionPrefill}
         skuOptions={skuOptions}
-        onClose={() => setActionModalVisible(false)}
+        onClose={() => {
+          setActionModalVisible(false);
+          setActionPrefill(null);
+        }}
         onInbound={handleInbound}
         onAdjust={handleAdjust}
       />
